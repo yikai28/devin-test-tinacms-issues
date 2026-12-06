@@ -125,59 +125,52 @@ function MakeNodeApiHandler({
     const allRoutes: BackendAuthProvider['extraRoutes'] = {
       gql: {
         handler: async (req, res, _opts) => {
-          if (req.method !== 'POST') {
-            res.statusCode = 405;
-            res.write(
-              JSON.stringify({
-                error:
-                  'Method not allowed. Only POST requests are supported by /gql',
-              })
-            );
+          const sendJson = (statusCode: number, body: unknown) => {
+            res.statusCode = statusCode;
+            res.setHeader('Content-Type', 'application/json');
+            res.write(JSON.stringify(body));
             res.end();
+          };
+
+          if (req.method !== 'POST') {
+            sendJson(405, {
+              error:
+                'Method not allowed. Only POST requests are supported by /gql',
+            });
             return;
           }
 
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           // @ts-ignore
-          if (!req.body) {
+          const body = req.body;
+          if (!body) {
             console.error(
               'Please make sure that you have a body parser set up for your server and req.body is defined'
             );
-            res.statusCode = 400;
-            res.write(JSON.stringify({ error: 'no body' }));
-            res.end();
+            sendJson(400, { error: 'no body' });
             return;
           }
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          // @ts-ignore
-          if (!req.body.query) {
-            res.statusCode = 400;
-            res.write(JSON.stringify({ error: 'no query' }));
-            res.end();
+          if (!body.query) {
+            sendJson(400, { error: 'no query' });
             return;
           }
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          // @ts-ignore
-          if (!req.body.variables) {
-            res.statusCode = 400;
-            res.write(JSON.stringify({ error: 'no variables' }));
-            res.end();
-            return;
-          }
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          // @ts-ignore
-          const { query, variables } = req.body;
+          const { query, variables } = body;
 
-          const result = await databaseClient.request({
-            query,
-            variables,
-            // @ts-ignore
-            user: req?.session?.user,
-          });
-          res.statusCode = 200;
-          res.write(JSON.stringify(result));
-          res.end();
-          return;
+          try {
+            const result = await databaseClient.request({
+              query,
+              variables: variables ?? {},
+              // @ts-ignore
+              user: req?.session?.user,
+            });
+            sendJson(200, result);
+          } catch (error) {
+            console.error('Error handling GraphQL request:', error);
+            let message = 'Internal server error';
+            if (error instanceof Error && error.message) {
+              message = error.message;
+            }
+            sendJson(500, { errors: [{ message }] });
+          }
         },
         secure: true,
       },
