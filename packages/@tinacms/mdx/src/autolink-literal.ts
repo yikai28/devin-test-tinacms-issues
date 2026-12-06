@@ -47,9 +47,9 @@ function wordRanges(value: string, indices: number[]) {
   const ranges: [number, number][] = [];
   for (const index of indices) {
     let start = index;
-    while (start > 0 && !/\s/.test(value[start - 1])) start--;
+    while (start > 0 && !/\s/.test(value.charAt(start - 1))) start--;
     let end = index + 1;
-    while (end < value.length && !/\s/.test(value[end])) end++;
+    while (end < value.length && !/\s/.test(value.charAt(end))) end++;
     const last = ranges[ranges.length - 1];
     if (last && start <= last[1]) {
       last[1] = Math.max(last[1], end);
@@ -108,9 +108,11 @@ function unwrapEscapedWords(tree: Root) {
       return;
     }
     const children: Parent['children'] = [];
-    for (const child of node.children.flatMap((child) =>
-      isProtected(child) ? child.children : [child]
-    )) {
+    const unwrapped = node.children.flatMap(
+      (child) =>
+        (isProtected(child) ? child.children : [child]) as Parent['children']
+    );
+    for (const child of unwrapped) {
       const previous = children[children.length - 1];
       if (isText(previous) && isText(child)) {
         children[children.length - 1] = {
