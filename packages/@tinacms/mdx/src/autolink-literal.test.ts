@@ -91,6 +91,7 @@ describe.each([
     ['\\[https://example.com]', 'https://example.com'],
     ['\\[foo@example.com]', 'foo@example.com'],
     ['a/www.example.com', 'www.example.com'],
+    ['foo\\@example.com and https://example.com', 'https://example.com'],
   ])('keeps %s auto-linked', (source, linked) => {
     expect(firstParagraph(parse(`${source}\n`)).children).toContainEqual(
       expect.objectContaining({
@@ -104,6 +105,8 @@ describe.each([
     '"www\\.example.com"',
     '\\[https\\://example.com]',
     '\\[foo\\@example.com]',
+    'https\\://www.example.com',
+    'foo\\.bar@example.com',
   ])('keeps escaped %s as plain text', (source) => {
     expect(firstParagraph(parse(`${source}\n`)).children).toEqual([
       { type: 'text', text: source.replace(/\\/g, '') },

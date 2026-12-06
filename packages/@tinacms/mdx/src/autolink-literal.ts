@@ -1,4 +1,4 @@
-import type { Parent, Root } from 'mdast';
+import type { Parent, Root, Text } from 'mdast';
 import type {
   CompileContext,
   Extension,
@@ -6,56 +6,121 @@ import type {
 } from 'mdast-util-from-markdown';
 
 const AUTOLINK_GUARDS = new Set([':', '.', '@']);
+const PROTECTED = 'tinaEscapedAutolinkLiteral';
 
-const isText = (node: unknown): node is { type: 'text'; value: string } =>
+const escapedGuards = new WeakMap<Text, number[]>();
+const wrappedParents = new WeakSet<Parent>();
+
+const isText = (node: unknown): node is Text =>
   (node as { type?: string } | undefined)?.type === 'text';
+
+const isProtected = (node: unknown): node is Parent =>
+  Boolean((node as { data?: Record<string, unknown> }).data?.[PROTECTED]);
 
 /**
  * The GFM autolink-literal transform scans decoded text, so `https\://…`,
  * `www\.…` and `foo\@…` — what the stringifier writes to keep them plain —
- * come back as links. Starting a new text node at those escapes keeps the
- * transform from matching across them; adjacent text is merged afterwards.
+ * come back as links. Words containing those escapes are wrapped in a node
+ * the transform ignores, then unwrapped once it has run.
  */
-export const autolinkLiteralEscapesFromMarkdown: Extension = {
+export const protectEscapedAutolinkLiterals: Extension = {
   enter: {
     characterEscape(this: CompileContext, token: Token) {
-      const parent = this.stack[this.stack.length - 1] as Parent;
-      const tail = parent.children?.[parent.children.length - 1];
-      if (
-        isText(tail) &&
-        AUTOLINK_GUARDS.has(this.sliceSerialize(token).slice(1))
-      ) {
-        const { line, column, offset } = token.start;
-        const node = {
-          type: 'text' as const,
-          value: '',
-          position: { start: { line, column, offset } },
-        };
-        parent.children.push(node as never);
-        this.stack.push(node as never);
+      this.config.enter.data?.call(this, token);
+      if (!AUTOLINK_GUARDS.has(this.sliceSerialize(token).slice(1))) {
         return;
       }
-      this.config.enter.data?.call(this, token);
+      const node = this.stack[this.stack.length - 1] as Text;
+      const indices = escapedGuards.get(node) ?? [];
+      indices.push(node.value.length);
+      escapedGuards.set(node, indices);
     },
   },
-  transforms: [mergeAdjacentText],
+  transforms: [wrapEscapedWords],
 };
 
-function mergeAdjacentText(tree: Root) {
+export const restoreEscapedAutolinkLiterals: Extension = {
+  transforms: [unwrapEscapedWords],
+};
+
+function wordRanges(value: string, indices: number[]) {
+  const ranges: [number, number][] = [];
+  for (const index of indices) {
+    let start = index;
+    while (start > 0 && !/\s/.test(value[start - 1])) start--;
+    let end = index + 1;
+    while (end < value.length && !/\s/.test(value[end])) end++;
+    const last = ranges[ranges.length - 1];
+    if (last && start <= last[1]) {
+      last[1] = Math.max(last[1], end);
+    } else {
+      ranges.push([start, end]);
+    }
+  }
+  return ranges;
+}
+
+function wrapEscapedWords(tree: Root) {
   const visit = (node: Parent) => {
     const children: Parent['children'] = [];
     for (const child of node.children) {
-      const previous = children[children.length - 1];
-      if (isText(previous) && isText(child)) {
-        previous.value += child.value;
-        if (previous.position && child.position) {
-          previous.position.end = child.position.end;
-        }
+      const indices = isText(child) ? escapedGuards.get(child) : undefined;
+      if (!isText(child) || !indices) {
+        if ('children' in child) visit(child as Parent);
+        children.push(child);
         continue;
       }
-      if ('children' in child) {
-        visit(child as Parent);
+      const fragment = (value: string): Text => ({
+        type: 'text',
+        value,
+        position: child.position,
+      });
+      wrappedParents.add(node);
+      let cursor = 0;
+      for (const [start, end] of wordRanges(child.value, indices)) {
+        if (start > cursor) {
+          children.push(fragment(child.value.slice(cursor, start)));
+        }
+        children.push({
+          type: 'linkReference',
+          identifier: '',
+          referenceType: 'full',
+          data: { [PROTECTED]: true },
+          children: [fragment(child.value.slice(start, end))],
+        } as never);
+        cursor = end;
       }
+      if (cursor < child.value.length) {
+        children.push(fragment(child.value.slice(cursor)));
+      }
+    }
+    node.children = children;
+  };
+  visit(tree);
+}
+
+function unwrapEscapedWords(tree: Root) {
+  const visit = (node: Parent) => {
+    if (!wrappedParents.has(node)) {
+      for (const child of node.children) {
+        if ('children' in child) visit(child as Parent);
+      }
+      return;
+    }
+    const children: Parent['children'] = [];
+    for (const child of node.children.flatMap((child) =>
+      isProtected(child) ? child.children : [child]
+    )) {
+      const previous = children[children.length - 1];
+      if (isText(previous) && isText(child)) {
+        children[children.length - 1] = {
+          ...previous,
+          value: previous.value + child.value,
+          position: previous.position ?? child.position,
+        };
+        continue;
+      }
+      if ('children' in child) visit(child as Parent);
       children.push(child);
     }
     node.children = children;
@@ -63,12 +128,13 @@ function mergeAdjacentText(tree: Root) {
   visit(tree);
 }
 
-export function remarkAutolinkLiteralEscapes(this: {
+export function remarkEscapedAutolinkLiterals(this: {
   data: () => { fromMarkdownExtensions?: unknown[] };
 }) {
   const data = this.data();
-  if (!data.fromMarkdownExtensions) {
-    data.fromMarkdownExtensions = [];
-  }
-  data.fromMarkdownExtensions.push(autolinkLiteralEscapesFromMarkdown);
+  data.fromMarkdownExtensions = [
+    protectEscapedAutolinkLiterals,
+    ...(data.fromMarkdownExtensions ?? []),
+    restoreEscapedAutolinkLiterals,
+  ];
 }
