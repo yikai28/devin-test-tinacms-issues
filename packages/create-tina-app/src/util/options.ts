@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { version, name } from '../../package.json';
+import { name, version } from '../../package.json';
 import { TEMPLATES } from '../templates';
 import { PKG_MANAGERS } from './packageManagers';
 import { TextStyles } from './textstyles';
@@ -11,11 +11,11 @@ export interface CreateOptions {
   noTelemetry: boolean;
   projectName: string;
   verbose: boolean;
+  yes: boolean;
   theme?: string;
 }
 
-export function extractOptions(args: string[]): CreateOptions {
-  let projectName = '';
+export function createProgram(onProjectName?: (name: string) => void): Command {
   const program = new Command(name);
   program
     .version(version)
@@ -34,6 +34,10 @@ export function extractOptions(args: string[]): CreateOptions {
       'Choose which directory to run this script from.'
     )
     .option('-v, --verbose', 'Enable verbose output.')
+    .option(
+      '-y, --yes',
+      'Skip interactive prompts and use default values for any unspecified options. Defaults are also used when stdin is not a TTY or CI is set.'
+    )
     .option('--noTelemetry', 'Disable anonymous telemetry that is collected.')
     .option(
       '--theme <theme>',
@@ -41,9 +45,20 @@ export function extractOptions(args: string[]): CreateOptions {
     )
     .arguments('[project-directory]')
     .usage(`${TextStyles.success('<project-directory>')} [options]`)
-    .action((name) => {
-      projectName = name;
+    .action((dirName) => {
+      if (onProjectName) {
+        onProjectName(dirName);
+      }
     });
+
+  return program;
+}
+
+export function extractOptions(args: string[]): CreateOptions {
+  let projectName = '';
+  const program = createProgram((dirName) => {
+    projectName = dirName;
+  });
 
   program.parse(args);
   const opts = program.opts() as CreateOptions;
