@@ -165,11 +165,7 @@ function MakeNodeApiHandler({
             sendJson(200, result);
           } catch (error) {
             console.error('Error handling GraphQL request:', error);
-            let message = 'Internal server error';
-            if (error instanceof Error && error.message) {
-              message = error.message;
-            }
-            sendJson(500, { errors: [{ message }] });
+            sendJson(500, { errors: [{ message: 'Internal server error' }] });
           }
         },
         secure: true,

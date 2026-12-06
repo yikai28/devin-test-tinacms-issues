@@ -101,10 +101,12 @@ describe('TinaNodeBackend /gql route', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const { res, body } = await call(
       makeReq({ body: { query, variables: {} } }),
-      jest.fn().mockRejectedValue(new Error('boom'))
+      jest
+        .fn()
+        .mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:27017'))
     );
     expect(res.statusCode).toBe(500);
-    expect(body).toEqual({ errors: [{ message: 'boom' }] });
+    expect(body).toEqual({ errors: [{ message: 'Internal server error' }] });
     expect(res.headers['content-type']).toBe('application/json');
     expect(res.ended).toBe(true);
   });
