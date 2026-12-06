@@ -92,6 +92,7 @@ describe.each([
     ['\\[foo@example.com]', 'foo@example.com'],
     ['a/www.example.com', 'www.example.com'],
     ['foo\\@example.com and https://example.com', 'https://example.com'],
+    ['"www.example.com"\\.', 'www.example.com'],
   ])('keeps %s auto-linked', (source, linked) => {
     expect(firstParagraph(parse(`${source}\n`)).children).toContainEqual(
       expect.objectContaining({
