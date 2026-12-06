@@ -1,0 +1,65 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`FuzzySearchWrapper.query filter option issues an unchanged QUERY call when filter is absent or empty (fuzzy expansion, multi-term) 1`] = `
+[
+  {
+    "AND": [
+      {
+        "OR": [
+          "react",
+          "react",
+          "reacts",
+        ],
+      },
+      {
+        "OR": [
+          "native",
+          "native",
+          "natively",
+        ],
+      },
+    ],
+  },
+  {
+    "PAGE": {
+      "NUMBER": 0,
+      "SIZE": 5,
+    },
+  },
+]
+`;
+
+exports[`FuzzySearchWrapper.query filter option issues an unchanged QUERY call when filter is absent or empty (fuzzy expansion, single term) 1`] = `
+[
+  {
+    "OR": [
+      "react",
+      "react",
+      "reacts",
+    ],
+  },
+  {
+    "PAGE": {
+      "NUMBER": 0,
+      "SIZE": 5,
+    },
+  },
+]
+`;
+
+exports[`FuzzySearchWrapper.query filter option issues an unchanged QUERY call when filter is absent or empty (no expansion) 1`] = `
+[
+  {
+    "AND": [
+      "react",
+      "native",
+    ],
+  },
+  {
+    "PAGE": {
+      "NUMBER": 0,
+      "SIZE": 5,
+    },
+  },
+]
+`;

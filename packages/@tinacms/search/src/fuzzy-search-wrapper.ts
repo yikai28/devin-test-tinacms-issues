@@ -3,10 +3,17 @@ import type { FuzzySearchOptions, FuzzyMatch } from './fuzzy';
 import type { SearchQueryResponse, SearchIndex } from './types';
 import { buildPageOptions, buildPaginationCursors } from './pagination';
 
-interface QueryOptions {
+export type QueryFilterTerm = string | { OR: string[] };
+
+export interface QueryOptions {
   limit?: number;
   cursor?: string;
   fuzzyOptions?: FuzzySearchOptions;
+  /**
+   * Extra AND-clause terms appended after fuzzy expansion and never
+   * fuzzy-expanded, e.g. `['_collection:post']`.
+   */
+  filter?: QueryFilterTerm[];
 }
 
 export class FuzzySearchWrapper {
@@ -87,10 +94,11 @@ export class FuzzySearchWrapper {
   ): Promise<SearchQueryResponse> {
     const pageOptions = buildPageOptions(options);
     const expansion = await this.expandQuery(query, options.fuzzyOptions);
+    const filter = options.filter ?? [];
 
     if (expansion.expanded.length === expansion.original.length) {
       const results = await this.searchIndex.QUERY(
-        { AND: expansion.original },
+        { AND: [...expansion.original, ...filter] },
         pageOptions
       );
 
@@ -114,12 +122,15 @@ export class FuzzySearchWrapper {
     });
 
     const searchQuery =
-      queryGroups.length === 1
+      queryGroups.length === 1 && filter.length === 0
         ? { OR: queryGroups[0] }
         : {
-            AND: queryGroups.map((group) =>
-              group.length === 1 ? group[0] : { OR: group }
-            ),
+            AND: [
+              ...queryGroups.map((group) =>
+                group.length === 1 ? group[0] : { OR: group }
+              ),
+              ...filter,
+            ],
           };
 
     const results = await this.searchIndex.QUERY(searchQuery, pageOptions);

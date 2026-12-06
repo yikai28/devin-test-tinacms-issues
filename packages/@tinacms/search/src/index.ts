@@ -20,6 +20,7 @@ export {
   DEFAULT_FUZZY_OPTIONS,
 } from './fuzzy';
 export { FuzzySearchWrapper } from './fuzzy-search-wrapper';
+export type { QueryOptions, QueryFilterTerm } from './fuzzy-search-wrapper';
 export { buildPageOptions, buildPaginationCursors } from './pagination';
 export type {
   PaginationOptions,
