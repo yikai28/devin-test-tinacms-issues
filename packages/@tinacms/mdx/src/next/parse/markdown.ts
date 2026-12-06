@@ -3,7 +3,7 @@ import * as acorn from 'acorn';
 import { fromMarkdown as mdastFromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
-import { withoutAutolinkLiteralTransform } from '../../autolink-literal';
+import { autolinkLiteralEscapesFromMarkdown } from '../../autolink-literal';
 import type { Options } from '../shortcodes';
 import { mdxJsx } from '../shortcodes';
 import { mdxJsxFromMarkdown } from '../shortcodes/mdast';
@@ -19,8 +19,9 @@ export const fromMarkdown = (value: string, field: RichTextField) => {
       mdxJsx({ acorn: acornDefault, patterns, addResult: true, skipHTML }),
     ],
     mdastExtensions: [
-      withoutAutolinkLiteralTransform(gfmFromMarkdown()),
+      gfmFromMarkdown(),
       mdxJsxFromMarkdown({ patterns }),
+      autolinkLiteralEscapesFromMarkdown,
     ],
   });
 

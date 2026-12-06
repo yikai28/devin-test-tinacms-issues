@@ -12,8 +12,8 @@ import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
 import remarkMdx, { type Root } from 'remark-mdx';
 import {
-  remarkWithoutAutolinkLiteralTransform,
-  withoutAutolinkLiteralTransform,
+  autolinkLiteralEscapesFromMarkdown,
+  remarkAutolinkLiteralEscapes,
 } from '../autolink-literal';
 import { tinaDirective } from '../extensions/tina-shortcodes/extension';
 import { directiveFromMarkdown } from '../extensions/tina-shortcodes/from-markdown';
@@ -95,8 +95,9 @@ export const markdownToAst = (value: string, field: RichTextField) => {
   return fromMarkdown(value, {
     extensions: [gfm(), tinaDirective(patterns)],
     mdastExtensions: [
-      withoutAutolinkLiteralTransform(gfmFromMarkdown()),
+      gfmFromMarkdown(),
       directiveFromMarkdown,
+      autolinkLiteralEscapesFromMarkdown,
     ],
   });
 };
@@ -105,7 +106,7 @@ export const mdxToAst = (value: string) => {
   return remark()
     .use(remarkMdx)
     .use(remarkGfm)
-    .use(remarkWithoutAutolinkLiteralTransform)
+    .use(remarkAutolinkLiteralEscapes)
     .parse(value);
 };
 export const MDX_PARSE_ERROR_MSG =

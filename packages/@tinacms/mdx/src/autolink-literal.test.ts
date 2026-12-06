@@ -85,6 +85,31 @@ describe.each([
     ]);
   });
 
+  it.each([
+    ['"www.example.com"', 'www.example.com'],
+    ["'www.example.com'", 'www.example.com'],
+    ['\\[https://example.com]', 'https://example.com'],
+    ['\\[foo@example.com]', 'foo@example.com'],
+    ['a/www.example.com', 'www.example.com'],
+  ])('keeps %s auto-linked', (source, linked) => {
+    expect(firstParagraph(parse(`${source}\n`)).children).toContainEqual(
+      expect.objectContaining({
+        type: 'a',
+        children: [{ type: 'text', text: linked }],
+      })
+    );
+  });
+
+  it.each([
+    '"www\\.example.com"',
+    '\\[https\\://example.com]',
+    '\\[foo\\@example.com]',
+  ])('keeps escaped %s as plain text', (source) => {
+    expect(firstParagraph(parse(`${source}\n`)).children).toEqual([
+      { type: 'text', text: source.replace(/\\/g, '') },
+    ]);
+  });
+
   it('loads an ordinary markdown link as a link', () => {
     expect(
       firstParagraph(parse('[text](https://example.com)\n')).children
