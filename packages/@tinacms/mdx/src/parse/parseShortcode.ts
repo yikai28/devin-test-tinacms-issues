@@ -7,6 +7,9 @@
 import { RichTextTemplate } from '@tinacms/schema-tools';
 import { replaceAll } from '.';
 
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export function parseShortcode(
   preprocessedString: string,
   template: RichTextTemplate
@@ -21,13 +24,15 @@ export function parseShortcode(
     unkeyedAttributes ? '_value="$1"' : '$1'
   }>${hasChildren ? '$2' : '\n'}</${template.name}>`;
 
-  const endRegex = `((?:.|\\n)*)${match.start}\\s\/\\s*${
-    match.name || template.name
-  }[\\s]*${match.end}`;
+  const start = escapeRegExp(match.start);
+  const end = escapeRegExp(match.end);
+  const name = escapeRegExp(match.name || template.name);
 
-  const regex = `${match.start}\\s*${match.name || template.name}[\\s]+${
+  const endRegex = `((?:.|\\n)*?)${start}\\s*\\/\\s*${name}[\\s]*${end}`;
+
+  const regex = `${start}\\s*${name}[\\s]+${
     unkeyedAttributes ? '[\'"]?(.*?)[\'"]?' : '(.*?)'
-  }[\\s]*${match.end}${hasChildren ? endRegex : ''}`;
+  }[\\s]*${end}${hasChildren ? endRegex : ''}`;
 
   return replaceAll(preprocessedString, regex, replacement);
 }
