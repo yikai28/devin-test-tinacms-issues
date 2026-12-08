@@ -1,6 +1,18 @@
-import prompts from 'prompts';
-import path from 'node:path';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import { exit } from 'node:process';
+import { PostHog } from 'posthog-node';
+import { osInfo as getOsSystemInfo } from 'systeminformation';
+import {
+  DEFAULT_TEMPLATE,
+  downloadTemplate,
+  TEMPLATES,
+  Template,
+} from './templates';
+import { THEMES } from './themes';
+import * as ascii from './util/asciiArt';
+import { checkPackageExists } from './util/checkPkgManagers';
+import fetchPostHogConfig from './util/fetchPosthogConfig';
 import {
   isWriteable,
   removeForeignLockFiles,
@@ -10,36 +22,24 @@ import {
   updateTelemetryConfig,
   updateThemeSettings,
 } from './util/fileUtil';
-import { install } from './util/install';
 import { initializeGit, makeFirstCommit } from './util/git';
-import {
-  DEFAULT_TEMPLATE,
-  TEMPLATES,
-  Template,
-  downloadTemplate,
-} from './templates';
-import { preRunChecks } from './util/preRunChecks';
-import { checkPackageExists } from './util/checkPkgManagers';
-import { TextStyles, TextStylesBold, box } from './util/textstyles';
-import { exit } from 'node:process';
+import { install } from './util/install';
+import validate from './util/isNpm';
 import { extractOptions } from './util/options';
 import { type PackageManager, PKG_MANAGERS } from './util/packageManagers';
-import validate from './util/isNpm';
-import * as ascii from './util/asciiArt';
-import { THEMES } from './themes';
-import { PostHog } from 'posthog-node';
 import {
   CreateTinaAppFinishedEvent,
   CreateTinaAppStartedEvent,
-  postHogCapture,
-  postHogCaptureError,
   ERROR_CODES,
-  TRACKING_STEPS,
   generateSessionId,
   getAnonymousUserId,
+  postHogCapture,
+  postHogCaptureError,
+  TRACKING_STEPS,
 } from './util/posthog';
-import fetchPostHogConfig from './util/fetchPosthogConfig';
-import { osInfo as getOsSystemInfo } from 'systeminformation';
+import { preRunChecks } from './util/preRunChecks';
+import { askOrDefault } from './util/prompt';
+import { box, TextStyles, TextStylesBold } from './util/textstyles';
 
 const DISCORD_SUPPORT_URL = 'https://discord.com/invite/zumN63Ybpf';
 const FAQ_URL = 'https://tina.io/docs/faq';
@@ -224,6 +224,25 @@ export async function run() {
     }
   }
 
+  const cancelPrompt = async (
+    message: string,
+    errorCode: (typeof ERROR_CODES)[keyof typeof ERROR_CODES],
+    step: (typeof TRACKING_STEPS)[keyof typeof TRACKING_STEPS],
+    additionalProperties: Record<string, unknown> = telemetryData
+  ): Promise<never> => {
+    postHogCaptureError(posthogClient, userId, sessionId, new Error(message), {
+      errorCode,
+      errorCategory: 'user-cancellation',
+      step,
+      fatal: true,
+      additionalProperties,
+    });
+    if (posthogClient) await posthogClient.shutdown();
+    exit(1);
+  };
+
+  const skipPrompts = Boolean(opts.yes);
+
   if (!pkgManager) {
     if (installedPkgManagers.length === 0) {
       await fatalExit(
@@ -239,106 +258,93 @@ export async function run() {
       );
     }
 
-    const res = await prompts({
-      message: 'Which package manager would you like to use?',
-      name: 'packageManager',
-      type: 'select',
-      initial: Math.max(0, installedPkgManagers.indexOf('pnpm')),
-      choices: installedPkgManagers.map((manager) => {
-        return {
-          title: manager === 'pnpm' ? 'pnpm (recommended)' : manager,
-          value: manager,
-        };
-      }),
-    });
-    if (!Object.hasOwn(res, 'packageManager')) {
-      postHogCaptureError(
-        posthogClient,
-        userId,
-        sessionId,
-        new Error('User cancelled package manager selection'),
-        {
-          errorCode: ERROR_CODES.ERR_CANCEL_PKG_MANAGER_PROMPT,
-          errorCategory: 'user-cancellation',
-          step: TRACKING_STEPS.PKG_MANAGER_SELECT,
-          fatal: true,
-          additionalProperties: telemetryData,
-        }
-      );
-      if (posthogClient) await posthogClient.shutdown();
-      exit(1);
-    }
-    pkgManager = res.packageManager;
+    const defaultPkgManager = installedPkgManagers.includes('pnpm')
+      ? 'pnpm'
+      : installedPkgManagers[0];
+
+    pkgManager = await askOrDefault<string>(
+      {
+        message: 'Which package manager would you like to use?',
+        name: 'packageManager',
+        type: 'select',
+        initial: Math.max(0, installedPkgManagers.indexOf('pnpm')),
+        choices: installedPkgManagers.map((manager) => {
+          return {
+            title: manager === 'pnpm' ? 'pnpm (recommended)' : manager,
+            value: manager,
+          };
+        }),
+      },
+      {
+        fallback: defaultPkgManager,
+        flagHint: '--pkg-manager',
+        displayValue: defaultPkgManager,
+        yes: skipPrompts,
+        onCancel: () =>
+          cancelPrompt(
+            'User cancelled package manager selection',
+            ERROR_CODES.ERR_CANCEL_PKG_MANAGER_PROMPT,
+            TRACKING_STEPS.PKG_MANAGER_SELECT
+          ),
+      }
+    );
   }
   telemetryData['package-manager'] = pkgManager;
 
   let projectName = opts.projectName;
   if (!projectName) {
-    const res = await prompts({
-      name: 'name',
-      type: 'text',
-      message: 'What is your project named?',
-      initial: 'my-tina-app',
-      validate: (name) => {
-        const { message, isError } = validate(
-          path.basename(path.resolve(name))
-        );
-        if (isError) return `Invalid project name: ${message}`;
-        return true;
+    projectName = await askOrDefault<string>(
+      {
+        name: 'name',
+        type: 'text',
+        message: 'What is your project named?',
+        initial: 'my-tina-app',
+        validate: (name) => {
+          const { message, isError } = validate(
+            path.basename(path.resolve(name))
+          );
+          if (isError) return `Invalid project name: ${message}`;
+          return true;
+        },
       },
-    });
-    if (!Object.hasOwn(res, 'name')) {
-      postHogCaptureError(
-        posthogClient,
-        userId,
-        sessionId,
-        new Error('User cancelled project name input'),
-        {
-          errorCode: ERROR_CODES.ERR_CANCEL_PROJECT_NAME_PROMPT,
-          errorCategory: 'user-cancellation',
-          step: TRACKING_STEPS.PROJECT_NAME_INPUT,
-          fatal: true,
-          additionalProperties: telemetryData,
-        }
-      );
-      if (posthogClient) await posthogClient.shutdown();
-      exit(1);
-    }
-    projectName = res.name;
+      {
+        fallback: 'my-tina-app',
+        flagHint: 'project name',
+        displayValue: 'my-tina-app',
+        yes: skipPrompts,
+        onCancel: () =>
+          cancelPrompt(
+            'User cancelled project name input',
+            ERROR_CODES.ERR_CANCEL_PROJECT_NAME_PROMPT,
+            TRACKING_STEPS.PROJECT_NAME_INPUT
+          ),
+      }
+    );
   }
 
   if (!template) {
-    if (!process.stdin.isTTY) {
-      template = DEFAULT_TEMPLATE;
-    } else {
-      const res = await prompts({
+    const templateValue = await askOrDefault<string>(
+      {
         name: 'template',
         type: 'select',
         message: 'What starter code would you like to use?',
         choices: TEMPLATES.map(formatTemplateChoice),
         initial: TEMPLATES.indexOf(DEFAULT_TEMPLATE),
-      });
-      if (!Object.hasOwn(res, 'template')) {
-        postHogCaptureError(
-          posthogClient,
-          userId,
-          sessionId,
-          new Error('User cancelled template selection'),
-          {
-            errorCode: ERROR_CODES.ERR_CANCEL_TEMPLATE_PROMPT,
-            errorCategory: 'user-cancellation',
-            step: TRACKING_STEPS.TEMPLATE_SELECT,
-            fatal: true,
-            additionalProperties: telemetryData,
-          }
-        );
-        if (posthogClient) await posthogClient.shutdown();
-        exit(1);
+      },
+      {
+        fallback: DEFAULT_TEMPLATE.value,
+        flagHint: '--template',
+        displayValue: DEFAULT_TEMPLATE.title,
+        yes: skipPrompts,
+        onCancel: () =>
+          cancelPrompt(
+            'User cancelled template selection',
+            ERROR_CODES.ERR_CANCEL_TEMPLATE_PROMPT,
+            TRACKING_STEPS.TEMPLATE_SELECT
+          ),
       }
-      template = TEMPLATES.find(
-        (_template) => _template.value === res.template
-      );
-    }
+    );
+    template = TEMPLATES.find((_template) => _template.value === templateValue);
   }
   telemetryData['template'] = template.value;
 
@@ -364,33 +370,31 @@ export async function run() {
       }
       themeChoice = opts.theme;
     } else {
-      const res = await prompts({
-        name: 'theme',
-        type: 'select',
-        message: 'What theme would you like to use?',
-        choices: THEMES,
-      });
-      if (!Object.hasOwn(res, 'theme')) {
-        postHogCaptureError(
-          posthogClient,
-          userId,
-          sessionId,
-          new Error('User cancelled theme selection'),
-          {
-            errorCode: ERROR_CODES.ERR_CANCEL_THEME_PROMPT,
-            errorCategory: 'user-cancellation',
-            step: TRACKING_STEPS.THEME_SELECT,
-            fatal: true,
-            additionalProperties: {
-              ...telemetryData,
-              template: template.value,
-            },
-          }
-        );
-        if (posthogClient) await posthogClient.shutdown();
-        exit(1);
-      }
-      themeChoice = res.theme;
+      const defaultTheme = THEMES[0];
+      themeChoice = await askOrDefault<string>(
+        {
+          name: 'theme',
+          type: 'select',
+          message: 'What theme would you like to use?',
+          choices: THEMES,
+        },
+        {
+          fallback: defaultTheme.value,
+          flagHint: '--theme',
+          displayValue: defaultTheme.title,
+          yes: skipPrompts,
+          onCancel: () =>
+            cancelPrompt(
+              'User cancelled theme selection',
+              ERROR_CODES.ERR_CANCEL_THEME_PROMPT,
+              TRACKING_STEPS.THEME_SELECT,
+              {
+                ...telemetryData,
+                template: template.value,
+              }
+            ),
+        }
+      );
     }
   }
 
