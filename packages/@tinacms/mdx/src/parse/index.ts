@@ -11,6 +11,11 @@ import { gfm } from 'micromark-extension-gfm';
 import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
 import remarkMdx, { type Root } from 'remark-mdx';
+import {
+  protectEscapedAutolinkLiterals,
+  remarkEscapedAutolinkLiterals,
+  restoreEscapedAutolinkLiterals,
+} from '../autolink-literal';
 import { tinaDirective } from '../extensions/tina-shortcodes/extension';
 import { directiveFromMarkdown } from '../extensions/tina-shortcodes/from-markdown';
 import { parseMDX as parseMDXNext } from '../next';
@@ -90,12 +95,21 @@ export const markdownToAst = (value: string, field: RichTextField) => {
   });
   return fromMarkdown(value, {
     extensions: [gfm(), tinaDirective(patterns)],
-    mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown],
+    mdastExtensions: [
+      protectEscapedAutolinkLiterals,
+      gfmFromMarkdown(),
+      directiveFromMarkdown,
+      restoreEscapedAutolinkLiterals,
+    ],
   });
 };
 
 export const mdxToAst = (value: string) => {
-  return remark().use(remarkMdx).use(remarkGfm).parse(value);
+  return remark()
+    .use(remarkMdx)
+    .use(remarkGfm)
+    .use(remarkEscapedAutolinkLiterals)
+    .parse(value);
 };
 export const MDX_PARSE_ERROR_MSG =
   'TinaCMS supports a stricter version of markdown and a subset of MDX. https://tina.io/docs/r/what-is-markdown';
