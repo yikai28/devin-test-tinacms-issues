@@ -7,7 +7,15 @@ export const schema: Schema = {
       name: 'author',
       path: 'authors',
       ui: { allowedActions: { deleteWhenReferenced: false } },
-      fields: [{ name: 'name', label: 'Name', type: 'string' }],
+      fields: [
+        { name: 'name', label: 'Name', type: 'string' },
+        {
+          name: 'mentor',
+          label: 'Mentor',
+          type: 'reference',
+          collections: ['author'],
+        },
+      ],
     },
     {
       label: 'Post',

@@ -1182,15 +1182,16 @@ export class Resolver {
       collection.ui?.allowedActions?.deleteWhenReferenced === false
     ) {
       const refs = await this.findReferences(realPath, collection);
-      const count = Object.values(refs).reduce(
-        (total, docsWithRefs) => total + Object.keys(docsWithRefs).length,
-        0
-      );
-      throw new Error(
-        `Unable to delete document, ${relativePath} ${ERR_HAS_REFERENCES} from ${count} ${
-          count === 1 ? 'document' : 'documents'
-        }. Remove those references before deleting it.`
-      );
+      const count = Object.values(refs)
+        .flatMap((docsWithRefs) => Object.keys(docsWithRefs))
+        .filter((referrer) => referrer !== realPath).length;
+      if (count > 0) {
+        throw new Error(
+          `Unable to delete document, ${relativePath} ${ERR_HAS_REFERENCES} from ${count} ${
+            count === 1 ? 'document' : 'documents'
+          }. Remove those references before deleting it.`
+        );
+      }
     }
     if (hasReferences) {
       await this.assertReferenceUpdates(realPath, collection);

@@ -48,3 +48,15 @@ it('deletes an unreferenced author', async () => {
   expect(result.errors).toBeUndefined();
   expect(bridge.getDeletes()).toEqual(['authors/carol.md']);
 });
+
+it('deletes an author whose only reference is to itself', async () => {
+  const { query, bridge } = await setupMutation(__dirname, config);
+
+  const result = await query({
+    query: deleteAuthor('dave.md'),
+    variables: {},
+  });
+
+  expect(result.errors).toBeUndefined();
+  expect(bridge.getDeletes()).toEqual(['authors/dave.md']);
+});
