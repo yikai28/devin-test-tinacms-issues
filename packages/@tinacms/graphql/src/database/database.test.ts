@@ -225,6 +225,41 @@ describe('Database.query()', () => {
       expect(prevPage.edges).toHaveLength(POSTS.length - 1);
       expect(prevPage.pageInfo.hasPreviousPage).toBe(false);
     });
+
+    it.each([1, 2])(
+      'pages through all documents using "before: startCursor" with last %i without duplicates',
+      async (last) => {
+        const { database, hydrate } = await setupDatabase();
+        const allPaths: string[] = [];
+        let before: string | undefined;
+
+        for (let page = 0; page < 10; page++) {
+          const result = await database.query(
+            { collection: 'post', last, before, filterChain: noFilter() },
+            hydrate
+          );
+          for (const edge of result.edges)
+            allPaths.push((edge.node as any).path);
+          if (!result.pageInfo.hasPreviousPage) break;
+          before = result.pageInfo.startCursor;
+        }
+
+        expect(allPaths).toHaveLength(POSTS.length);
+        expect(new Set(allPaths).size).toBe(POSTS.length);
+      }
+    );
+
+    it('returns edges newest-first with startCursor on the earliest edge', async () => {
+      const { database, hydrate } = await setupDatabase();
+      const result = await database.query(
+        { collection: 'post', last: 3, filterChain: noFilter() },
+        hydrate
+      );
+      const cursors = result.edges.map((edge) => edge.cursor);
+      expect([...cursors].sort().reverse()).toEqual(cursors);
+      expect(result.pageInfo.startCursor).toBe(cursors[cursors.length - 1]);
+      expect(result.pageInfo.endCursor).toBe(cursors[0]);
+    });
   });
 
   describe('sorting', () => {

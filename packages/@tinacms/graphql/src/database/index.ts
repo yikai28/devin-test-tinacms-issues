@@ -1212,6 +1212,10 @@ export class Database {
       edges = [...edges, { cursor: key, path: filepath, value: itemRecord }];
     }
 
+    if (query.reverse) {
+      [startKey, endKey] = [endKey, startKey];
+    }
+
     const hydratedEdges = await sequential(
       edges,
       async ({

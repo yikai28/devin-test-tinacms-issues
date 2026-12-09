@@ -105,111 +105,49 @@ it('handles forward pagination through to last page', async () => {
   expect(finalPage.data!.movieConnection.pageInfo.hasNextPage).toBe(false);
 });
 
-// NOTE: The following test is incorrect - see https://github.com/tinacms/tinacms/issues/5921
-// There is no consistency between how sequences of 1 or 2 pages are being returned.
-/*
 it('handles backward pagination through to first page', async () => {
   const { get } = await setup(__dirname, config);
 
-  // Last page
   const lastPage = await get({
     query: BACKWARD_PAGINATION_QUERY,
-    variables: {
-      sort: 'releaseDate',
-      last: 1,
-    },
+    variables: { sort: 'releaseDate', last: 1 },
   });
+  const lastConnection = lastPage.data!.movieConnection;
+  expect(lastConnection.edges.map((e) => e.node.id)).toEqual([
+    'movies/movie-epsilon.md',
+  ]);
+  expect(lastConnection.pageInfo.hasPreviousPage).toBe(true);
 
-  expect(lastPage.data).toBeDefined();
-  expect(lastPage.data!.movieConnection.edges).toHaveLength(1);
-  expect(lastPage.data!.movieConnection.edges[0].node.id).toBe(
-    'movies/movie-epsilon.md'
-  );
-  expect(lastPage.data!.movieConnection.edges[0].node.title).toBe(
-    'Movie Epsilon'
-  );
-  expect(lastPage.data!.movieConnection.pageInfo.hasPreviousPage).toBe(true);
-
-  // Previous page
   const previousPage = await get({
     query: BACKWARD_PAGINATION_QUERY,
     variables: {
       sort: 'releaseDate',
       last: 2,
-      before: lastPage.data!.movieConnection.pageInfo.startCursor,
+      before: lastConnection.pageInfo.startCursor,
     },
   });
+  const previousConnection = previousPage.data!.movieConnection;
+  expect(previousConnection.edges.map((e) => e.node.id)).toEqual([
+    'movies/movie-delta.md',
+    'movies/movie-gamma.md',
+  ]);
+  expect(previousConnection.pageInfo.hasPreviousPage).toBe(true);
 
-  expect(previousPage.data).toBeDefined();
-  expect(previousPage.data!.movieConnection.edges).toHaveLength(2);
-  expect(previousPage.data!.movieConnection.edges[0].node.id).toBe(
-    'movies/movie-delta.md'
-  );
-  expect(previousPage.data!.movieConnection.edges[1].node.id).toBe(
-    'movies/movie-gamma.md'
-  );
-  expect(previousPage.data!.movieConnection.pageInfo.hasPreviousPage).toBe(
-    true
-  );
-
-  // First page
   const firstPage = await get({
     query: BACKWARD_PAGINATION_QUERY,
     variables: {
       sort: 'releaseDate',
       last: 2,
-      before: previousPage.data!.movieConnection.pageInfo.startCursor,
+      before: previousConnection.pageInfo.startCursor,
     },
   });
-
-  expect(firstPage.data).toBeDefined();
-  expect(firstPage.data!.movieConnection.edges).toHaveLength(2);
-  expect(firstPage.data!.movieConnection.edges[0].node.id).toBe(
-    'movies/movie-gamma.md'
-  );
-  expect(firstPage.data!.movieConnection.edges[1].node.id).toBe(
-    'movies/movie-beta.md'
-  );
-  expect(firstPage.data!.movieConnection.pageInfo.hasPreviousPage).toBe(true);
-
-  // Get the very first page
-  const veryFirstPage = await get({
-    query: BACKWARD_PAGINATION_QUERY,
-    variables: {
-      sort: 'releaseDate',
-      last: 1,
-      before: firstPage.data!.movieConnection.pageInfo.startCursor,
-    },
-  });
-
-  expect(veryFirstPage.data).toBeDefined();
-  expect(veryFirstPage.data!.movieConnection.edges).toHaveLength(1);
-  expect(veryFirstPage.data!.movieConnection.edges[0].node.id).toBe(
-    'movies/movie-beta.md'
-  );
-  expect(veryFirstPage.data!.movieConnection.pageInfo.hasPreviousPage).toBe(
-    true
-  );
-
-  // Get the actual first page
-  const actualFirstPage = await get({
-    query: BACKWARD_PAGINATION_QUERY,
-    variables: {
-      sort: 'releaseDate',
-      last: 1,
-      before: veryFirstPage.data!.movieConnection.pageInfo.startCursor,
-    },
-  });
-
-  expect(actualFirstPage.data).toBeDefined();
-  expect(actualFirstPage.data!.movieConnection.edges).toHaveLength(1);
-  expect(actualFirstPage.data!.movieConnection.edges[0].node.id).toBe(
-    'movies/movie-alpha.md'
-  );
-  expect(actualFirstPage.data!.movieConnection.pageInfo.hasPreviousPage).toBe(
-    false
-  );
-}); */
+  const firstConnection = firstPage.data!.movieConnection;
+  expect(firstConnection.edges.map((e) => e.node.id)).toEqual([
+    'movies/movie-beta.md',
+    'movies/movie-alpha.md',
+  ]);
+  expect(firstConnection.pageInfo.hasPreviousPage).toBe(false);
+});
 
 it('handles forward pagination when over-requesting items', async () => {
   const { get } = await setup(__dirname, config);

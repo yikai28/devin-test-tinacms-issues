@@ -9,6 +9,7 @@ export interface TemplateResponse {
 }
 
 export interface DocumentNode {
+  cursor?: string;
   node: {
     __typename: string;
     name?: string;

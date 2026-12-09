@@ -248,6 +248,7 @@ export class TinaAdminApi {
               endCursor
             }
             edges {
+              cursor
               node {
                 __typename
                 ... on Folder {
