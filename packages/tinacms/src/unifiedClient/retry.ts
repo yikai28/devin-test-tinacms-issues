@@ -23,8 +23,9 @@ export const parseRetryAfter = (
   return Math.max(0, date - Date.now());
 };
 
+/** Errs towards true: a false positive only means fewer retries. */
 export const isMutation = (query: string) =>
-  /^mutation\b/.test(query.replace(/#[^\n]*/g, '').trim());
+  /\bmutation\b/.test(query.replace(/#[^\n]*/g, ''));
 
 /** Statuses a GraphQL operation may be retried on; a 503 may arrive after a mutation ran. */
 export const retryableStatusesFor = (query: string) =>

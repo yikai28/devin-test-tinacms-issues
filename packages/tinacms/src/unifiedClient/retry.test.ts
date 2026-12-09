@@ -102,7 +102,12 @@ describe('parseRetryAfter', () => {
 describe('isMutation', () => {
   it('detects mutations behind comments and whitespace', () => {
     expect(isMutation('#graphql\n  mutation Save { save }')).toBe(true);
+    expect(
+      isMutation('fragment F on Doc { id }\nmutation Save { save { ...F } }')
+    ).toBe(true);
+    expect(isMutation(', mutation Save { save }')).toBe(true);
     expect(isMutation('query Get { get }')).toBe(false);
+    expect(isMutation('query Get { mutationCount }')).toBe(false);
     expect(isMutation('{ get }')).toBe(false);
   });
 });
