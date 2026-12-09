@@ -1432,7 +1432,7 @@ const DeleteModal = ({
         <ModalBody padded={true}>
           <p>
             {hasRefs && !deleteWhenReferenced
-              ? `${filename} is referenced by other documents and cannot be deleted. Remove those references first.`
+              ? `${filename} has references. This collection does not allow deleting a document that other documents reference, so the delete may be refused.`
               : `Are you sure you want to delete ${filename}?${
                   hasRefs
                     ? ' References to this document will also be deleted.'
@@ -1447,7 +1447,6 @@ const DeleteModal = ({
           <Button
             style={{ flexGrow: 3 }}
             variant='danger'
-            disabled={hasRefs && !deleteWhenReferenced}
             onClick={async () => {
               try {
                 await deleteFunc();
