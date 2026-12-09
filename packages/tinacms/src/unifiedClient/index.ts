@@ -2,6 +2,7 @@ import type { Config } from '@tinacms/schema-tools';
 import type { GraphQLError } from 'graphql';
 import type { Cache } from '../cache/index';
 import { AsyncLock } from './asyncLock';
+import { fetchWithRetry, retryableStatusesFor } from './retry';
 
 export { AsyncLock } from './asyncLock';
 
@@ -212,7 +213,9 @@ async function requestFromServer<DataType extends Record<string, any> = any>(
   optionsObject: RequestInit,
   errorPolicyDefined: 'throw' | 'include'
 ) {
-  const res = await fetch(url, optionsObject);
+  const res = await fetchWithRetry(url, optionsObject, {
+    retryOn: retryableStatusesFor(query),
+  });
   if (!res.ok) {
     let additionalInfo = '';
     if (res.status === 401) {
