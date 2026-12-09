@@ -20,7 +20,8 @@
   },
   "scripts": {
     "types": "pnpm tsc",
-    "build": "tinacms-scripts build"
+    "build": "tinacms-scripts build",
+    "test": "vitest run"
   },
   "peerDependencies": {
     "tinacms": "workspace:^"
@@ -33,7 +34,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tinacms": "workspace:*",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "catalog:"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org"
