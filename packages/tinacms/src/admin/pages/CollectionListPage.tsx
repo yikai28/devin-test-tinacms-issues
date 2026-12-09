@@ -1207,7 +1207,8 @@ const CollectionListPage = () => {
                               setEndCursor(
                                 sortOrder === 'asc'
                                   ? pageInfo?.endCursor
-                                  : pageInfo?.startCursor
+                                  : (documents[documents.length - 1]?.cursor ??
+                                      pageInfo?.endCursor)
                               );
                             }}
                             hasPrev={prevCursors.length > 0}
