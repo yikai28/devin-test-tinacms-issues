@@ -152,3 +152,80 @@ describe('TinaClient concurrent requests on edge', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('TinaClient retries', () => {
+  const statusResponse = (status: number) => ({
+    ok: false,
+    status,
+    statusText: '',
+    json: async () => ({}),
+  });
+
+  const requestWithTimers = async (
+    client: ReturnType<typeof makeClient>,
+    query: string
+  ) => {
+    vi.useFakeTimers();
+    try {
+      const pending = client.request({ query }, {});
+      pending.catch(() => {});
+      await vi.runAllTimersAsync();
+      return await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it.each([429, 503])('returns data after a %i', async (status) => {
+    asNode();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(statusResponse(status))
+      .mockResolvedValueOnce(okResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await requestWithTimers(
+      makeClient({ cacheDir: undefined }),
+      'query { x }'
+    );
+
+    expect(result.data).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws the original error once every attempt fails', async () => {
+    asNode();
+    const fetchMock = vi.fn().mockResolvedValue(statusResponse(503));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      requestWithTimers(makeClient({ cacheDir: undefined }), 'query { x }')
+    ).rejects.toThrow('status code 503');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry a 401', async () => {
+    asNode();
+    const fetchMock = vi.fn().mockResolvedValue(statusResponse(401));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      requestWithTimers(makeClient({ cacheDir: undefined }), 'query { x }')
+    ).rejects.toThrow('status code 401');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a mutation on 503', async () => {
+    asNode();
+    const fetchMock = vi.fn().mockResolvedValue(statusResponse(503));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      requestWithTimers(
+        makeClient({ cacheDir: undefined }),
+        'mutation { save }'
+      )
+    ).rejects.toThrow('status code 503');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

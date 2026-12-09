@@ -162,6 +162,90 @@ describe('Tina Client', () => {
     });
   });
 
+  describe('request() — retries', () => {
+    let client: Client;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      client = buildClient({ branch: 'main' });
+      client.authProvider = {
+        getToken: vi.fn().mockResolvedValue(null),
+      } as any;
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    const stubFetch = (...statuses: number[]) => {
+      const fetchMock = vi.fn();
+      for (const status of statuses) {
+        fetchMock.mockResolvedValueOnce(
+          makeResponse({ status, body: { data: { hello: 'world' } } })
+        );
+      }
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    };
+
+    const settle = async <T>(pending: Promise<T>) => {
+      pending.catch(() => {});
+      await vi.runAllTimersAsync();
+      return pending;
+    };
+
+    it.each([429, 503])(
+      'returns data after a %i on a query',
+      async (status) => {
+        const fetchMock = stubFetch(status, 200);
+
+        const data = await settle(
+          client.request('{ hello }', { variables: {} })
+        );
+
+        expect(data).toEqual({ hello: 'world' });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      }
+    );
+
+    it('throws once every attempt fails', async () => {
+      const fetchMock = stubFetch(503, 503, 503);
+
+      await expect(
+        settle(client.request('{ hello }', { variables: {} }))
+      ).rejects.toThrow('Unable to complete request');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('retries a mutation on 429', async () => {
+      const fetchMock = stubFetch(429, 200);
+
+      await settle(client.request('mutation { save }', { variables: {} }));
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry a mutation on 503', async () => {
+      const fetchMock = stubFetch(503);
+
+      await expect(
+        settle(client.request('mutation { save }', { variables: {} }))
+      ).rejects.toThrow('Unable to complete request');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry a 500', async () => {
+      const fetchMock = stubFetch(500);
+
+      await expect(
+        settle(client.request('{ hello }', { variables: {} }))
+      ).rejects.toThrow('Unable to complete request');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('branch resolution', () => {
     let client: Client;
 

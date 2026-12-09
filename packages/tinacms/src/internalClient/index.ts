@@ -37,6 +37,7 @@ import {
   queryToSearchIndexQuery,
 } from '@tinacms/search/index-client';
 import gql from 'graphql-tag';
+import { fetchWithRetry, retryableStatusesFor } from '../unifiedClient/retry';
 import {
   EDITORIAL_WORKFLOW_STATUS,
   EditorialWorkflowErrorDetails,
@@ -325,14 +326,16 @@ mutation addPendingDocumentMutation(
     if (accessToken) {
       headers['Authorization'] = 'Bearer ' + accessToken;
     }
-    const res = await fetch(this.contentApiUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        query: typeof query === 'function' ? print(query(gql)) : query,
-        variables,
-      }),
-    });
+    const queryString = typeof query === 'function' ? print(query(gql)) : query;
+    const res = await fetchWithRetry(
+      this.contentApiUrl,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ query: queryString, variables }),
+      },
+      { retryOn: retryableStatusesFor(queryString) }
+    );
 
     if (res.status === 401) {
       // drain the body so pooled connections are released (undici/Node)
