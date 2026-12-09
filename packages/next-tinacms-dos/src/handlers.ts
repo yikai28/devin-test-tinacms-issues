@@ -215,7 +215,7 @@ async function listMedia(
     const params: ListObjectsCommandInput = {
       Bucket: bucket,
       Delimiter: '/',
-      Prefix: mediaRoot ? path.join(mediaRoot, prefix) : prefix,
+      Prefix: mediaRoot ? path.posix.join(mediaRoot, prefix) : prefix,
       Marker: offset?.toString(),
       MaxKeys: directory && !offset ? +limit + 1 : +limit,
     };
@@ -231,8 +231,8 @@ async function listMedia(
       items.push({
         id: Prefix,
         type: 'dir',
-        filename: path.basename(strippedPrefix),
-        directory: path.dirname(strippedPrefix),
+        filename: path.posix.basename(strippedPrefix),
+        directory: path.posix.dirname(strippedPrefix),
       });
     });
 
@@ -319,8 +319,8 @@ async function deleteAsset(
 function getDOSToTinaFunc(cdnUrl: string, mediaRoot: string) {
   return function dosToTina(file: _Object): Media {
     const strippedKey = stripMediaRoot(mediaRoot, file.Key);
-    const filename = path.basename(strippedKey);
-    const directory = path.dirname(strippedKey) + '/';
+    const filename = path.posix.basename(strippedKey);
+    const directory = path.posix.dirname(strippedKey) + '/';
 
     const src = cdnUrl + file.Key;
     return {

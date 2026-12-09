@@ -179,7 +179,7 @@ async function listMedia(
     const params: ListObjectsCommandInput = {
       Bucket: bucket,
       Delimiter: '/',
-      Prefix: mediaRoot ? path.join(mediaRoot, prefix) : prefix,
+      Prefix: mediaRoot ? path.posix.join(mediaRoot, prefix) : prefix,
       Marker: offset?.toString(),
       MaxKeys: directory && !offset ? +limit + 1 : +limit,
     };
@@ -198,8 +198,8 @@ async function listMedia(
       items.push({
         id: Prefix,
         type: 'dir',
-        filename: path.basename(strippedPrefix),
-        directory: path.dirname(strippedPrefix),
+        filename: path.posix.basename(strippedPrefix),
+        directory: path.posix.dirname(strippedPrefix),
       });
     });
 
@@ -332,8 +332,8 @@ const mediaUrl = (cdnUrl: string, key: string) =>
 function getS3ToTinaFunc(cdnUrl, mediaRoot?: string) {
   return function s3ToTina(file: _Object): Media {
     const strippedKey = stripMediaRoot(mediaRoot, file.Key);
-    const filename = path.basename(strippedKey);
-    const directory = path.dirname(strippedKey) + '/';
+    const filename = path.posix.basename(strippedKey);
+    const directory = path.posix.dirname(strippedKey) + '/';
 
     const src = mediaUrl(cdnUrl, file.Key);
     return {
