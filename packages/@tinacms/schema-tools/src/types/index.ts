@@ -1313,6 +1313,12 @@ export interface UICollection<Form = any, CMS = any, TinaForm = any> {
     delete?: boolean;
     createFolder?: boolean;
     createNestedFolder?: boolean;
+    /**
+     * When `false`, deleting a document that other documents still reference is refused.
+     * When `true`, the references are cleared and the document is deleted.
+     * @default true
+     */
+    deleteWhenReferenced?: boolean;
   };
   /**
    * Forms for this collection will be editable from the global sidebar rather than the form panel
