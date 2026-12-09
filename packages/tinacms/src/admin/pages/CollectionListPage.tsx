@@ -1204,7 +1204,11 @@ const CollectionListPage = () => {
                             navigateNext={() => {
                               const newState = [...prevCursors, endCursor];
                               setPrevCursors(newState);
-                              setEndCursor(pageInfo?.endCursor);
+                              setEndCursor(
+                                sortOrder === 'asc'
+                                  ? pageInfo?.endCursor
+                                  : pageInfo?.startCursor
+                              );
                             }}
                             hasPrev={prevCursors.length > 0}
                             navigatePrev={() => {
