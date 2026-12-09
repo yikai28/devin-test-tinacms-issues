@@ -430,6 +430,9 @@ export class IsomorphicBridge implements Bridge {
       };
       parentPath = '';
     }
+    if (!treeEntry) {
+      return [];
+    }
 
     const results = [];
     await this.listEntries({

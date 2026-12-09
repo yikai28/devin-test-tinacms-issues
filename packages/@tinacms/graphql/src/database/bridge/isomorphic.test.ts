@@ -260,6 +260,13 @@ describe('isomorphic bridge', () => {
       expect(await bridge.glob('', '.mdx')).toHaveLength(4);
     });
 
+    test('every file in a top-level folder, then glob it', async () => {
+      for (const filepath of await bridge.glob('content', '.mdx')) {
+        await bridge.delete(filepath);
+      }
+      expect(await bridge.glob('content/posts', '.mdx')).toEqual([]);
+    });
+
     test('nested file after a root-level delete', async () => {
       await bridge.delete('README.md');
       await bridge.delete('content/posts/anotherPost.mdx');
