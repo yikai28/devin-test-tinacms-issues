@@ -403,6 +403,10 @@ const CollectionListPage = () => {
                       !cms.api.tina.usingProtectedBranch() && (
                         <DeleteModal
                           filename={vars.relativePath}
+                          deleteWhenReferenced={
+                            collectionDefinition?.ui?.allowedActions
+                              ?.deleteWhenReferenced ?? true
+                          }
                           checkRefsFunc={async () => {
                             try {
                               const doc = await admin.fetchDocument(
@@ -1390,6 +1394,7 @@ interface DeleteModalProps {
   deleteFunc(): void;
   checkRefsFunc(): Promise<true | false>;
   filename: string;
+  deleteWhenReferenced: boolean;
 }
 
 const NoDocumentsPlaceholder = () => {
@@ -1407,6 +1412,7 @@ const DeleteModal = ({
   deleteFunc,
   checkRefsFunc,
   filename,
+  deleteWhenReferenced,
 }: DeleteModalProps) => {
   const [hasRefs, setHasRefs] = React.useState<true | false | undefined>();
   useEffect(() => {
@@ -1424,9 +1430,15 @@ const DeleteModal = ({
       <PopupModal>
         <ModalHeader close={close}>Delete {filename}</ModalHeader>
         <ModalBody padded={true}>
-          <p>{`Are you sure you want to delete ${filename}?${
-            hasRefs ? ' References to this document will also be deleted.' : ''
-          }`}</p>
+          <p>
+            {hasRefs && !deleteWhenReferenced
+              ? `${filename} has references. This collection does not allow deleting a document that other documents reference, so the delete may be refused.`
+              : `Are you sure you want to delete ${filename}?${
+                  hasRefs
+                    ? ' References to this document will also be deleted.'
+                    : ''
+                }`}
+          </p>
         </ModalBody>
         <ModalActions>
           <Button style={{ flexGrow: 2 }} onClick={close}>

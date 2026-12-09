@@ -21,6 +21,7 @@ import type {
 } from '@tinacms/schema-tools';
 import {
   ERR_ALREADY_EXISTS,
+  ERR_HAS_REFERENCES,
   RELATIVE_PATH_REGEX,
   normalizePath,
 } from '@tinacms/schema-tools';
@@ -1176,6 +1177,22 @@ export class Resolver {
       op: 'delete',
     });
     const hasReferences = await this.hasReferences(realPath, collection);
+    if (
+      hasReferences &&
+      collection.ui?.allowedActions?.deleteWhenReferenced === false
+    ) {
+      const refs = await this.findReferences(realPath, collection);
+      const count = Object.values(refs)
+        .flatMap((docsWithRefs) => Object.keys(docsWithRefs))
+        .filter((referrer) => referrer !== realPath).length;
+      if (count > 0) {
+        throw new Error(
+          `Unable to delete document, ${relativePath} ${ERR_HAS_REFERENCES} from ${count} ${
+            count === 1 ? 'document' : 'documents'
+          }. Remove those references before deleting it.`
+        );
+      }
+    }
     if (hasReferences) {
       await this.assertReferenceUpdates(realPath, collection);
     }
