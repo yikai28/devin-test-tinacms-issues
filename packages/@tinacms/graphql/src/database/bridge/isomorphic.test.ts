@@ -246,6 +246,34 @@ describe('isomorphic bridge', () => {
         'content/authors/pedro.mdx',
       ]);
     });
+
+    test('root-level file', async () => {
+      await bridge.delete('README.md');
+      expect(await bridge.glob('README.md', '.md')).toEqual([]);
+      expect(await bridge.glob('', '.mdx')).toHaveLength(4);
+    });
+
+    test('last file in a top-level folder', async () => {
+      await bridge.put('notes/only.md', '# Only');
+      await bridge.delete('notes/only.md');
+      expect(await bridge.glob('notes', '.md')).toEqual([]);
+      expect(await bridge.glob('', '.mdx')).toHaveLength(4);
+    });
+
+    test('every file in a top-level folder, then glob it', async () => {
+      for (const filepath of await bridge.glob('content', '.mdx')) {
+        await bridge.delete(filepath);
+      }
+      expect(await bridge.glob('content/posts', '.mdx')).toEqual([]);
+    });
+
+    test('nested file after a root-level delete', async () => {
+      await bridge.delete('README.md');
+      await bridge.delete('content/posts/anotherPost.mdx');
+      expect(await bridge.glob('content/posts', '.mdx')).toEqual([
+        'content/posts/voteForPedro.mdx',
+      ]);
+    });
   });
 
   describe.each([['repo'], ['monorepo']])(

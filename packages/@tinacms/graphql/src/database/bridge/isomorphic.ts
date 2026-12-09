@@ -430,6 +430,9 @@ export class IsomorphicBridge implements Bridge {
       };
       parentPath = '';
     }
+    if (!treeEntry) {
+      return [];
+    }
 
     const results = [];
     await this.listEntries({
@@ -472,7 +475,7 @@ export class IsomorphicBridge implements Bridge {
         );
 
         // The folder is empty after removing the file, so we remove the entire folder
-        if (updatedTree.length === 0) {
+        if (updatedTree.length === 0 && ptr > 1) {
           ptr -= 1;
           continue;
         }
@@ -482,14 +485,17 @@ export class IsomorphicBridge implements Bridge {
           tree: updatedTree,
         });
 
-        const updatedRootTreeOid = await this.updateTreeHierarchy(
-          existingOid,
-          updatedTreeOid,
-          pathParts[ptr - 1],
-          'tree',
-          pathEntries.slice(0, ptr - 1),
-          pathParts.slice(0, ptr - 1)
-        );
+        const updatedRootTreeOid =
+          ptr === 1
+            ? updatedTreeOid
+            : await this.updateTreeHierarchy(
+                existingOid,
+                updatedTreeOid,
+                pathParts[ptr - 1],
+                'tree',
+                pathEntries.slice(0, ptr - 1),
+                pathParts.slice(0, ptr - 1)
+              );
 
         await this.commitTree(updatedRootTreeOid, ref);
 
