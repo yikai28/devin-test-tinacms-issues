@@ -1,8 +1,10 @@
+import fs from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // escapeSearchValue is unit-tested in cloudinary-search-expression.test.ts;
 // these guard the wiring that carries a directory into the Search API.
-const { search } = vi.hoisted(() => {
+const { search, api, uploader } = vi.hoisted(() => {
   const stub: Record<string, unknown> = {};
   Object.assign(stub, {
     expression: vi.fn(() => stub),
@@ -10,13 +12,22 @@ const { search } = vi.hoisted(() => {
     next_cursor: vi.fn(() => stub),
     execute: vi.fn(async () => ({ resources: [], next_cursor: undefined })),
   });
-  return { search: stub };
+  return {
+    search: stub,
+    api: {
+      root_folders: vi.fn(async () => ({ folders: [] })),
+      sub_folders: vi.fn(async () => ({ folders: [] })),
+    },
+    uploader: {
+      upload: vi.fn(async () => ({ public_id: 'photo.png' })),
+    },
+  };
 });
 
 // Mock via the path handlers.ts resolves, not the bare specifier: pnpm nests
 // cloudinary under the package, so the two ids differ and the mock would miss.
 vi.mock('../packages/next-tinacms-cloudinary/node_modules/cloudinary', () => ({
-  v2: { config: vi.fn(), search, api: {}, uploader: {} },
+  v2: { config: vi.fn(), search, api, uploader },
 }));
 
 import { createMediaHandler } from '../packages/next-tinacms-cloudinary/src/handlers';
@@ -73,5 +84,94 @@ describe('listMedia search expression', () => {
     const res = await list('../../etc');
     expect(expression()).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  it('lists root and sub-folders without mutating cloudinary.api', async () => {
+    const res1: Record<string, unknown> = {};
+    Object.assign(res1, {
+      status: vi.fn(() => res1),
+      json: vi.fn(() => res1),
+      end: vi.fn(() => res1),
+    });
+    await handler({ method: 'GET', query: {} } as never, res1 as never);
+    expect(api.root_folders).toHaveBeenCalledTimes(1);
+    expect('folders' in api).toBe(false);
+
+    const res2: Record<string, unknown> = {};
+    Object.assign(res2, {
+      status: vi.fn(() => res2),
+      json: vi.fn(() => res2),
+      end: vi.fn(() => res2),
+    });
+    await handler(
+      { method: 'GET', query: { directory: 'photos' } } as never,
+      res2 as never
+    );
+    expect(api.sub_folders).toHaveBeenCalledWith('photos');
+    expect('folders' in api).toBe(false);
+  });
+});
+
+describe('cloudinary uploadMedia cleanup and error handling', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const boundary = 'tina-cloudinary-boundary';
+  const sendUpload = async (filename: string, contentType: string) => {
+    const body = Buffer.from(
+      [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="directory"',
+        '',
+        '',
+        `--${boundary}`,
+        `Content-Disposition: form-data; name="file"; filename="${filename}"`,
+        `Content-Type: ${contentType}`,
+        '',
+        'binarydata',
+        `--${boundary}--`,
+        '',
+      ].join('\r\n')
+    );
+    const req = Object.assign(new PassThrough(), {
+      method: 'POST',
+      query: {},
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+        'content-length': String(body.length),
+      },
+    });
+    req.end(body);
+    const res: Record<string, any> = { statusCode: 200 };
+    Object.assign(res, {
+      status: vi.fn((code: number) => {
+        res.statusCode = code;
+        return res;
+      }),
+      json: vi.fn((json: unknown) => {
+        res.body = json;
+        return res;
+      }),
+      end: vi.fn(() => res),
+    });
+    await handler(req as never, res as never);
+    return res;
+  };
+
+  it('cleans up temp file after successful upload', async () => {
+    const unlinkSpy = vi.spyOn(fs.promises, 'unlink');
+    const res = await sendUpload('photo.png', 'image/png');
+    expect(res.statusCode).toBe(200);
+    expect(unlinkSpy).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(String(unlinkSpy.mock.calls[0][0]))).toBe(false);
+  });
+
+  it('cleans up temp file and defaults to 500 when uploader rejects without http_code', async () => {
+    const unlinkSpy = vi.spyOn(fs.promises, 'unlink');
+    uploader.upload.mockRejectedValueOnce(new Error('network timeout'));
+    const res = await sendUpload('photo.png', 'image/png');
+    expect(res.statusCode).toBe(500);
+    expect(res.body).toEqual({ message: 'network timeout' });
+    expect(unlinkSpy).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(String(unlinkSpy.mock.calls[0][0]))).toBe(false);
   });
 });

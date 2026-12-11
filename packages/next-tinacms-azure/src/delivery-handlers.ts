@@ -1,12 +1,13 @@
 import {
+  BlobSASPermissions,
   BlobServiceClient,
   generateBlobSASQueryParameters,
   StorageSharedKeyCredential,
-  BlobSASPermissions,
 } from '@azure/storage-blob';
-import sharp from 'sharp';
-import type { AzureBlobStorageConfig } from './types';
 import { type NextRequest, NextResponse } from 'next/server';
+import sharp from 'sharp';
+import { MediaKeyError, resolveKey } from './media-key';
+import type { AzureBlobStorageConfig } from './types';
 
 const SUPPORTED_IMAGE_TYPES = [
   'image/jpeg',
@@ -16,12 +17,37 @@ const SUPPORTED_IMAGE_TYPES = [
   'image/tiff',
 ];
 
+const MAX_IMAGE_DIMENSION = 8192;
+const FETCH_TIMEOUT_MS = 30_000;
+
 type RouteParams = { params: { path: string[] } };
 
 export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
+  let cachedClient: BlobServiceClient | undefined;
+  const getClient = () => {
+    if (!cachedClient) {
+      cachedClient = BlobServiceClient.fromConnectionString(
+        config.connectionString
+      );
+    }
+    return cachedClient;
+  };
+
   return {
     async GET(req: NextRequest, context: RouteParams) {
       try {
+        let blobName: string;
+        try {
+          blobName = resolveKey('', (context?.params?.path || []).join('/'), {
+            decode: false,
+          });
+        } catch (e) {
+          if (e instanceof MediaKeyError) {
+            return new NextResponse(e.message, { status: 400 });
+          }
+          throw e;
+        }
+
         // Extract the account name and key from the connection string manually
         const accountNameMatch = /AccountName=([^;]+)/.exec(
           config.connectionString
@@ -45,11 +71,8 @@ export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
           accountKey
         );
 
-        const client = BlobServiceClient.fromConnectionString(
-          config.connectionString
-        );
+        const client = getClient();
         const containerClient = client.getContainerClient(config.containerName);
-        const blobName = context.params.path.join('/');
         const blockBlobClient = containerClient.getBlockBlobClient(blobName);
 
         // Define SAS token options
@@ -66,7 +89,9 @@ export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
           sharedKeyCredential
         ).toString();
 
-        const response = await fetch(`${blockBlobClient.url}?${sasToken}`);
+        const response = await fetch(`${blockBlobClient.url}?${sasToken}`, {
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
         if (!response.ok) {
           console.error(
             `Failed to fetch original image: ${response.status} ${response.statusText}`
@@ -86,6 +111,7 @@ export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
           const fileBuffer = await response.arrayBuffer();
           const headers = new Headers(response.headers);
           headers.set('cache-control', 'public, max-age=31536000, immutable');
+          headers.set('x-content-type-options', 'nosniff');
           return new NextResponse(fileBuffer, {
             status: response.status,
             statusText: response.statusText,
@@ -103,10 +129,22 @@ export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
         const format = url.searchParams.get('fmt') || 'auto';
 
         // Input validation
-        if (width && Number.isNaN(Number(width))) {
+        const parsedWidth = width ? Number(width) : undefined;
+        if (
+          parsedWidth !== undefined &&
+          (!Number.isInteger(parsedWidth) ||
+            parsedWidth < 1 ||
+            parsedWidth > MAX_IMAGE_DIMENSION)
+        ) {
           return new NextResponse('Invalid width parameter', { status: 400 });
         }
-        if (height && Number.isNaN(Number(height))) {
+        const parsedHeight = height ? Number(height) : undefined;
+        if (
+          parsedHeight !== undefined &&
+          (!Number.isInteger(parsedHeight) ||
+            parsedHeight < 1 ||
+            parsedHeight > MAX_IMAGE_DIMENSION)
+        ) {
           return new NextResponse('Invalid height parameter', { status: 400 });
         }
         if (Number.isNaN(quality) || quality < 1 || quality > 100) {
@@ -115,10 +153,10 @@ export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
 
         let processedImage = sharp(buffer);
 
-        if (width || height) {
+        if (parsedWidth || parsedHeight) {
           processedImage = processedImage.resize({
-            width: width ? Number(width) : undefined,
-            height: height ? Number(height) : undefined,
+            width: parsedWidth,
+            height: parsedHeight,
             fit: 'inside',
             withoutEnlargement: true,
           });
@@ -151,6 +189,7 @@ export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
           headers.set('content-type', outputContentType);
           headers.set('content-length', processedBuffer.length.toString());
           headers.set('cache-control', 'public, max-age=31536000, immutable');
+          headers.set('x-content-type-options', 'nosniff');
 
           return new NextResponse(new Uint8Array(processedBuffer), {
             status: response.status,
@@ -170,6 +209,7 @@ export const createMediaDeliveryHandlers = (config: AzureBlobStorageConfig) => {
           );
           headers.set('content-length', originalBuffer.length.toString());
           headers.set('cache-control', 'public, max-age=3600'); // Shorter cache time for unoptimized images
+          headers.set('x-content-type-options', 'nosniff');
 
           return new NextResponse(new Uint8Array(originalBuffer), {
             status: response.status,

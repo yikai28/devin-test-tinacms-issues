@@ -4,26 +4,26 @@
 
 import {
   _Object,
-  S3Client,
-  S3ClientConfig,
+  DeleteObjectCommand,
+  DeleteObjectCommandInput,
   ListObjectsCommand,
   ListObjectsCommandInput,
   PutObjectCommand,
   PutObjectCommandInput,
-  DeleteObjectCommand,
-  DeleteObjectCommandInput,
+  S3Client,
+  S3ClientConfig,
 } from '@aws-sdk/client-s3';
-import type { Media, MediaListOptions } from 'tinacms';
-import path from 'path';
 import fs from 'fs';
-import os from 'os';
-import { NextApiRequest, NextApiResponse } from 'next';
 import multer from 'multer';
-import { resolveKey, resolveDirectory, MediaKeyError } from './media-key';
+import { NextApiRequest, NextApiResponse } from 'next';
+import os from 'os';
+import path from 'path';
+import type { Media, MediaListOptions } from 'tinacms';
+import { promisify } from 'util';
+import { MediaKeyError, resolveDirectory, resolveKey } from './media-key';
+import { resolveUploadContentType } from './upload-content-type';
 import { safeUploadName } from './upload-filename';
 import { isDisallowedUploadType } from './upload-type';
-import { resolveUploadContentType } from './upload-content-type';
-import { promisify } from 'util';
 
 export interface DOSConfig {
   config: S3ClientConfig;
@@ -105,65 +105,77 @@ async function uploadMedia(
   // @ts-ignore
   await upload(req, res);
 
-  const { directory } = req.body;
-  let prefix = directory.replace(/^\//, '').replace(/\/$/, '');
-  if (prefix) prefix = prefix + '/';
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+  // @ts-ignore
+  if (!req.file) {
+    return res.status(400).json({ message: 'file is required' });
+  }
 
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment
   // @ts-ignore
-  const filePath = req.file.path;
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  const fileType = req.file?.mimetype;
-  const blob = fs.readFileSync(filePath);
-  const filename = path.basename(filePath);
-
-  const contentType = resolveUploadContentType(
-    filename,
-    fileType || 'application/octet-stream'
-  );
-  if (isDisallowedUploadType(filename) || !contentType) {
-    return res.status(415).json({ message: 'Unsupported file type' });
-  }
-
-  let objectKey: string;
-  try {
-    objectKey = resolveKey(mediaRoot, prefix + filename, { decode: false });
-  } catch (e) {
-    if (e instanceof MediaKeyError) {
-      return res.status(400).json({ message: e.message });
-    }
-    throw e;
-  }
-
-  const params: PutObjectCommandInput = {
-    Bucket: bucket,
-    Key: objectKey,
-    Body: blob,
-    ACL: 'public-read',
-    ContentType: contentType,
-  };
-  const command = new PutObjectCommand(params);
+  const filePath: string = req.file.path;
 
   try {
-    const src = cdnUrl + prefix + filename;
-    await client.send(command);
-    res.json({
-      type: 'file',
-      id: prefix + filename,
+    const directory = req.body?.directory || '';
+    let prefix = directory.replace(/^\//, '').replace(/\/$/, '');
+    if (prefix) prefix = prefix + '/';
+
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+    // @ts-ignore
+    const fileType = req.file?.mimetype;
+    const filename = path.basename(filePath);
+
+    const contentType = resolveUploadContentType(
       filename,
-      directory: prefix,
-      thumbnails: {
-        '75x75': src,
-        '400x400': src,
-        '1000x1000': src,
-      },
-      src: cdnUrl + objectKey,
-    });
-  } catch (e) {
-    console.error('Error uploading media');
-    console.error(e);
-    res.status(500).send(findErrorMessage(e));
+      fileType || 'application/octet-stream'
+    );
+    if (isDisallowedUploadType(filename) || !contentType) {
+      return res.status(415).json({ message: 'Unsupported file type' });
+    }
+
+    let objectKey: string;
+    try {
+      objectKey = resolveKey(mediaRoot, prefix + filename, { decode: false });
+    } catch (e) {
+      if (e instanceof MediaKeyError) {
+        return res.status(400).json({ message: e.message });
+      }
+      throw e;
+    }
+
+    const blob = await fs.promises.readFile(filePath);
+
+    const params: PutObjectCommandInput = {
+      Bucket: bucket,
+      Key: objectKey,
+      Body: blob,
+      ACL: 'public-read',
+      ContentType: contentType,
+    };
+    const command = new PutObjectCommand(params);
+
+    try {
+      const src = cdnUrl + prefix + filename;
+      await client.send(command);
+      res.json({
+        type: 'file',
+        id: prefix + filename,
+        filename,
+        directory: prefix,
+        thumbnails: {
+          '75x75': src,
+          '400x400': src,
+          '1000x1000': src,
+        },
+        src: cdnUrl + objectKey,
+      });
+    } catch (e) {
+      console.error('Error uploading media');
+      console.error(e);
+      res.status(500).send(findErrorMessage(e));
+    }
+  } finally {
+    await fs.promises.unlink(filePath).catch(() => {});
   }
 }
 
