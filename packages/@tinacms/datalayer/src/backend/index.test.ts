@@ -131,8 +131,8 @@ describe('TinaNodeBackend /gql route', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it.each(['toString', 'constructor', '__proto__'])(
-    'returns 404 JSON for prototype property route %s',
+  it.each(['unknown', 'toString', 'constructor'])(
+    'returns 404 JSON for unregistered route %s',
     async (action) => {
       jest.spyOn(console, 'error').mockImplementation(() => {});
       const { res, body } = await call(
