@@ -89,33 +89,36 @@ async function uploadMedia(
   mediaRoot: string,
   cdnUrl: string
 ) {
-  const upload = promisify(
-    multer({
-      storage: multer.diskStorage({
-        destination: (req, file, cb) => {
-          cb(null, os.tmpdir());
-        },
-        filename: (req, file, cb) => {
-          cb(null, safeUploadName(file.originalname));
-        },
-      }),
-    }).single('file')
+  const uploadDir = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'tina-upload-')
   );
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  await upload(req, res);
-
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  if (!req.file) {
-    return res.status(400).json({ message: 'file is required' });
-  }
-
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  const filePath: string = req.file.path;
-
   try {
+    const upload = promisify(
+      multer({
+        storage: multer.diskStorage({
+          destination: (req, file, cb) => {
+            cb(null, uploadDir);
+          },
+          filename: (req, file, cb) => {
+            cb(null, safeUploadName(file.originalname));
+          },
+        }),
+      }).single('file')
+    );
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+    // @ts-ignore
+    await upload(req, res);
+
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+    // @ts-ignore
+    if (!req.file) {
+      return res.status(400).json({ message: 'file is required' });
+    }
+
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+    // @ts-ignore
+    const filePath: string = req.file.path;
+
     const directory = req.body?.directory || '';
     let prefix = directory.replace(/^\//, '').replace(/\/$/, '');
     if (prefix) prefix = prefix + '/';
@@ -175,7 +178,9 @@ async function uploadMedia(
       res.status(500).send(findErrorMessage(e));
     }
   } finally {
-    await fs.promises.unlink(filePath).catch(() => {});
+    await fs.promises
+      .rm(uploadDir, { recursive: true, force: true })
+      .catch(() => {});
   }
 }
 

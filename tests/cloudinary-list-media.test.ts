@@ -157,21 +157,51 @@ describe('cloudinary uploadMedia cleanup and error handling', () => {
     return res;
   };
 
-  it('cleans up temp file after successful upload', async () => {
-    const unlinkSpy = vi.spyOn(fs.promises, 'unlink');
+  it('cleans up temp dir after successful upload', async () => {
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
     const res = await sendUpload('photo.png', 'image/png');
     expect(res.statusCode).toBe(200);
-    expect(unlinkSpy).toHaveBeenCalledTimes(1);
-    expect(fs.existsSync(String(unlinkSpy.mock.calls[0][0]))).toBe(false);
+    expect(rmSpy).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(String(rmSpy.mock.calls[0][0]))).toBe(false);
   });
 
-  it('cleans up temp file and defaults to 500 when uploader rejects without http_code', async () => {
-    const unlinkSpy = vi.spyOn(fs.promises, 'unlink');
+  it('isolates overlapping same-named uploads in separate temp directories', async () => {
+    const seenPaths: string[] = [];
+    let releaseFirst!: () => void;
+    const firstDone = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    uploader.upload
+      .mockImplementationOnce(async (filePath: string) => {
+        seenPaths.push(filePath);
+        await firstDone;
+        expect(fs.existsSync(filePath)).toBe(true);
+        return { public_id: 'a/photo.png' };
+      })
+      .mockImplementationOnce(async (filePath: string) => {
+        seenPaths.push(filePath);
+        releaseFirst();
+        expect(fs.existsSync(filePath)).toBe(true);
+        return { public_id: 'b/photo.png' };
+      });
+
+    const [res1, res2] = await Promise.all([
+      sendUpload('photo.png', 'image/png'),
+      sendUpload('photo.png', 'image/png'),
+    ]);
+    expect(res1.statusCode).toBe(200);
+    expect(res2.statusCode).toBe(200);
+    expect(seenPaths).toHaveLength(2);
+    expect(seenPaths[0]).not.toBe(seenPaths[1]);
+  });
+
+  it('cleans up temp dir and defaults to 500 when uploader rejects without http_code', async () => {
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
     uploader.upload.mockRejectedValueOnce(new Error('network timeout'));
     const res = await sendUpload('photo.png', 'image/png');
     expect(res.statusCode).toBe(500);
     expect(res.body).toEqual({ message: 'network timeout' });
-    expect(unlinkSpy).toHaveBeenCalledTimes(1);
-    expect(fs.existsSync(String(unlinkSpy.mock.calls[0][0]))).toBe(false);
+    expect(rmSpy).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(String(rmSpy.mock.calls[0][0]))).toBe(false);
   });
 });

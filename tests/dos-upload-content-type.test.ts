@@ -75,24 +75,24 @@ describe('next-tinacms-dos upload content type', () => {
   );
 
   it('stores the declared type when it is allowed', async () => {
-    const unlinkSpy = vi.spyOn(fs.promises, 'unlink');
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
     const { res, send } = await upload('photo.png', 'image/png');
     expect(res.statusCode).toBe(200);
     expect(send.mock.calls[0][0].input).toMatchObject({
       Key: 'photo.png',
       ContentType: 'image/png',
     });
-    expect(unlinkSpy).toHaveBeenCalledTimes(1);
-    const tempPath = String(unlinkSpy.mock.calls[0][0]);
-    expect(fs.existsSync(tempPath)).toBe(false);
+    expect(rmSpy).toHaveBeenCalledTimes(1);
+    const tempDir = String(rmSpy.mock.calls[0][0]);
+    expect(fs.existsSync(tempDir)).toBe(false);
   });
 
-  it('cleans up the temp file even when upload is rejected', async () => {
-    const unlinkSpy = vi.spyOn(fs.promises, 'unlink');
+  it('cleans up the temp dir even when upload is rejected', async () => {
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
     const { res } = await upload('photo.png', 'text/html');
     expect(res.statusCode).toBe(415);
-    expect(unlinkSpy).toHaveBeenCalledTimes(1);
-    const tempPath = String(unlinkSpy.mock.calls[0][0]);
-    expect(fs.existsSync(tempPath)).toBe(false);
+    expect(rmSpy).toHaveBeenCalledTimes(1);
+    const tempDir = String(rmSpy.mock.calls[0][0]);
+    expect(fs.existsSync(tempDir)).toBe(false);
   });
 });

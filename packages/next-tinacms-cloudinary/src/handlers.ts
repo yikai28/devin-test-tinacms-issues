@@ -59,31 +59,34 @@ export const createMediaHandler = (
 };
 
 async function uploadMedia(req: NextApiRequest, res: NextApiResponse) {
-  const upload = promisify(
-    multer({
-      storage: multer.diskStorage({
-        destination: (req, file, cb) => {
-          cb(null, os.tmpdir());
-        },
-        filename: (req, file, cb) => {
-          cb(null, safeUploadName(file.originalname));
-        },
-      }),
-    }).single('file')
+  const uploadDir = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'tina-upload-')
   );
-
-  // @ts-ignore
-  await upload(req, res);
-
-  // @ts-ignore - multer augments the request with `file`
-  if (!req.file) {
-    return res.status(400).json({ message: 'file is required' });
-  }
-
-  // @ts-ignore - multer augments the request with `file`
-  const filePath: string = req.file.path;
-
   try {
+    const upload = promisify(
+      multer({
+        storage: multer.diskStorage({
+          destination: (req, file, cb) => {
+            cb(null, uploadDir);
+          },
+          filename: (req, file, cb) => {
+            cb(null, safeUploadName(file.originalname));
+          },
+        }),
+      }).single('file')
+    );
+
+    // @ts-ignore
+    await upload(req, res);
+
+    // @ts-ignore - multer augments the request with `file`
+    if (!req.file) {
+      return res.status(400).json({ message: 'file is required' });
+    }
+
+    // @ts-ignore - multer augments the request with `file`
+    const filePath: string = req.file.path;
+
     const { directory } = req.body || {};
     // @ts-ignore - multer augments the request with `file`
     const filename: string = req.file.originalname;
@@ -124,7 +127,9 @@ async function uploadMedia(req: NextApiRequest, res: NextApiResponse) {
       res.status(status).json({ message: error?.message || 'Upload failed' });
     }
   } finally {
-    await fs.promises.unlink(filePath).catch(() => {});
+    await fs.promises
+      .rm(uploadDir, { recursive: true, force: true })
+      .catch(() => {});
   }
 }
 
