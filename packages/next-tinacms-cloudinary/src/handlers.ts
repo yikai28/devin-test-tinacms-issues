@@ -3,13 +3,14 @@
 */
 
 import { v2 as cloudinary } from 'cloudinary';
-import type { Media, MediaListOptions } from 'tinacms';
-import path from 'path';
-import os from 'os';
-import { NextApiRequest, NextApiResponse } from 'next';
+import fs from 'fs';
 import multer from 'multer';
+import { NextApiRequest, NextApiResponse } from 'next';
+import os from 'os';
+import path from 'path';
+import type { Media, MediaListOptions } from 'tinacms';
 import { promisify } from 'util';
-import { resolveKey, resolveDirectory, MediaKeyError } from './media-key';
+import { MediaKeyError, resolveDirectory, resolveKey } from './media-key';
 import { escapeSearchValue } from './search-expression';
 import { safeUploadName } from './upload-filename';
 import { isDisallowedUploadType } from './upload-type';
@@ -58,64 +59,77 @@ export const createMediaHandler = (
 };
 
 async function uploadMedia(req: NextApiRequest, res: NextApiResponse) {
-  const upload = promisify(
-    multer({
-      storage: multer.diskStorage({
-        destination: (req, file, cb) => {
-          cb(null, os.tmpdir());
-        },
-        filename: (req, file, cb) => {
-          cb(null, safeUploadName(file.originalname));
-        },
-      }),
-    }).single('file')
+  const uploadDir = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'tina-upload-')
   );
-
-  // @ts-ignore
-  await upload(req, res);
-
-  // @ts-ignore - multer augments the request with `file`
-  if (!req.file) {
-    return res.status(400).json({ message: 'file is required' });
-  }
-
-  const { directory } = req.body;
-  // @ts-ignore - multer augments the request with `file`
-  const filename: string = req.file.originalname;
-
-  if (isDisallowedUploadType(filename)) {
-    return res.status(415).json({ message: 'Unsupported file type' });
-  }
-
-  let folder: string;
   try {
-    // Cloudinary has no mediaRoot concept yet; an empty folder (root upload)
-    // is allowed, but traversal / absolute folders are rejected.
-    const rawFolder = (directory || '').replace(/^\/+/, '');
-    folder = rawFolder ? resolveKey('', rawFolder, { decode: false }) : '';
-    // Validate the filename with the same rules. Cloudinary still derives the
-    // public_id from folder + use_filename; we only reject illegal names here
-    // and leave the naming model unchanged.
-    resolveKey('', filename, { decode: false });
-  } catch (e) {
-    if (e instanceof MediaKeyError) {
-      return res.status(400).json({ message: e.message });
+    const upload = promisify(
+      multer({
+        storage: multer.diskStorage({
+          destination: (req, file, cb) => {
+            cb(null, uploadDir);
+          },
+          filename: (req, file, cb) => {
+            cb(null, safeUploadName(file.originalname));
+          },
+        }),
+      }).single('file')
+    );
+
+    // @ts-ignore
+    await upload(req, res);
+
+    // @ts-ignore - multer augments the request with `file`
+    if (!req.file) {
+      return res.status(400).json({ message: 'file is required' });
     }
-    throw e;
-  }
 
-  try {
-    //@ts-ignore
-    const result = await cloudinary.uploader.upload(req.file.path, {
-      folder,
-      use_filename: true,
-      overwrite: false,
-      resource_type: 'auto',
-    });
+    // @ts-ignore - multer augments the request with `file`
+    const filePath: string = req.file.path;
 
-    res.json(result);
-  } catch (error) {
-    res.status(error.http_code).json({ message: error.message });
+    const { directory } = req.body || {};
+    // @ts-ignore - multer augments the request with `file`
+    const filename: string = req.file.originalname;
+
+    if (isDisallowedUploadType(filename)) {
+      return res.status(415).json({ message: 'Unsupported file type' });
+    }
+
+    let folder: string;
+    try {
+      // Cloudinary has no mediaRoot concept yet; an empty folder (root upload)
+      // is allowed, but traversal / absolute folders are rejected.
+      const rawFolder = (directory || '').replace(/^\/+/, '');
+      folder = rawFolder ? resolveKey('', rawFolder, { decode: false }) : '';
+      // Validate the filename with the same rules. Cloudinary still derives the
+      // public_id from folder + use_filename; we only reject illegal names here
+      // and leave the naming model unchanged.
+      resolveKey('', filename, { decode: false });
+    } catch (e) {
+      if (e instanceof MediaKeyError) {
+        return res.status(400).json({ message: e.message });
+      }
+      throw e;
+    }
+
+    try {
+      const result = await cloudinary.uploader.upload(filePath, {
+        folder,
+        use_filename: true,
+        overwrite: false,
+        resource_type: 'auto',
+      });
+
+      res.json(result);
+    } catch (error) {
+      const status =
+        typeof error?.http_code === 'number' ? error.http_code : 500;
+      res.status(status).json({ message: error?.message || 'Upload failed' });
+    }
+  } finally {
+    await fs.promises
+      .rm(uploadDir, { recursive: true, force: true })
+      .catch(() => {});
   }
 }
 
@@ -171,14 +185,6 @@ async function listMedia(
 
     const files = response.resources.map(getCloudinaryToTinaFunc(opts));
 
-    //@ts-ignore TODO: Open PR to cloudinary-core
-    cloudinary.api.folders = (directory: string = '""') => {
-      if (useRootDirectory) {
-        return cloudinary.api.root_folders();
-      } else {
-        return cloudinary.api.sub_folders(directory);
-      }
-    };
     let folders: string[] = [];
     let folderRes = null;
 
@@ -191,8 +197,9 @@ async function listMedia(
     }
 
     try {
-      // @ts-ignore
-      folderRes = await cloudinary.api.folders(mediaListOptions.directory);
+      folderRes = useRootDirectory
+        ? await cloudinary.api.root_folders()
+        : await cloudinary.api.sub_folders(mediaListOptions.directory);
     } catch (e) {
       // If the folder doesn't exist, just return an empty array
       if (e.error?.message.startsWith("Can't find folder with path")) {

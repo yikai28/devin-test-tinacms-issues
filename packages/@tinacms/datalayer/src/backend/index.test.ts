@@ -119,5 +119,99 @@ describe('TinaNodeBackend /gql route', () => {
     );
     expect(res.statusCode).toBe(200);
     expect(request).toHaveBeenCalledWith({ query, variables, user });
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('returns 400 "no query" when query is not a non-empty string', async () => {
+    const { res, body, request } = await call(
+      makeReq({ body: { query: '   ' } })
+    );
+    expect(res.statusCode).toBe(400);
+    expect(body).toEqual({ error: 'no query' });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each(['unknown', 'toString', 'constructor'])(
+    'returns 404 JSON for unregistered route %s',
+    async (action) => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const { res, body } = await call(
+        makeReq({ url: `/api/tina/${action}`, body: { query } })
+      );
+      expect(res.statusCode).toBe(404);
+      expect(body).toEqual({ error: 'Route not found' });
+      expect(res.headers['content-type']).toBe('application/json');
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.ended).toBe(true);
+    }
+  );
+
+  it('ignores malformed Host headers when parsing pathname', async () => {
+    const { res, body } = await call(
+      makeReq({
+        headers: { host: 'bad host:999999' },
+        body: { query },
+      })
+    );
+    expect(res.statusCode).toBe(200);
+    expect(body).toEqual({ data: { ok: true } });
+  });
+
+  it('returns 400 JSON when request URL is malformed', async () => {
+    const { res, body } = await call(
+      makeReq({ url: 'http://[::1', body: { query } })
+    );
+    expect(res.statusCode).toBe(400);
+    expect(body).toEqual({ error: 'Invalid request URL' });
+    expect(res.headers['content-type']).toBe('application/json');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.ended).toBe(true);
+  });
+
+  it('returns 500 JSON without leaking details when isAuthorized throws', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = TinaNodeBackend({
+      authProvider: {
+        isAuthorized: async () => {
+          throw new Error('upstream auth secret failure');
+        },
+      },
+      databaseClient: { request: jest.fn() },
+    });
+    const res = makeRes();
+    await handler(
+      makeReq({ body: { query } }),
+      res as unknown as ServerResponse
+    );
+    expect(res.statusCode).toBe(500);
+    expect(JSON.parse(res.chunks.join(''))).toEqual({
+      error: 'Internal server error',
+    });
+    expect(res.headers['content-type']).toBe('application/json');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.ended).toBe(true);
+  });
+
+  it('sets JSON headers when isAuthorized denies access', async () => {
+    const handler = TinaNodeBackend({
+      authProvider: {
+        isAuthorized: async () => ({
+          isAuthorized: false,
+          errorCode: 401,
+          errorMessage: 'Unauthorized',
+        }),
+      },
+      databaseClient: { request: jest.fn() },
+    });
+    const res = makeRes();
+    await handler(
+      makeReq({ body: { query } }),
+      res as unknown as ServerResponse
+    );
+    expect(res.statusCode).toBe(401);
+    expect(JSON.parse(res.chunks.join(''))).toEqual({ error: 'Unauthorized' });
+    expect(res.headers['content-type']).toBe('application/json');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.ended).toBe(true);
   });
 });

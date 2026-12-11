@@ -1,6 +1,6 @@
 import { Octokit } from '@octokit/rest';
-import { Base64 } from 'js-base64';
 import type { GitProvider } from '@tinacms/datalayer';
+import { Base64 } from 'js-base64';
 
 type OctokitOptions = ConstructorParameters<typeof Octokit>[0];
 export interface GitHubProviderOptions {
@@ -47,7 +47,11 @@ export class GitHubProvider implements GitProvider {
         ref: this.branch,
       });
       sha = existingSha;
-    } catch (e) {}
+    } catch (e) {
+      if ((e as { status?: number })?.status !== 404) {
+        throw e;
+      }
+    }
 
     await this.octokit.repos.createOrUpdateFileContents({
       owner: this.owner,
@@ -74,7 +78,11 @@ export class GitHubProvider implements GitProvider {
         ref: this.branch,
       });
       sha = existingSha;
-    } catch (e) {}
+    } catch (e) {
+      if ((e as { status?: number })?.status !== 404) {
+        throw e;
+      }
+    }
 
     if (sha) {
       await this.octokit.repos.deleteFile({

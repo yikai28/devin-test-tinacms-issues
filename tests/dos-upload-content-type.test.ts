@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { S3Client } from '../packages/next-tinacms-dos/node_modules/@aws-sdk/client-s3';
@@ -74,11 +75,24 @@ describe('next-tinacms-dos upload content type', () => {
   );
 
   it('stores the declared type when it is allowed', async () => {
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
     const { res, send } = await upload('photo.png', 'image/png');
     expect(res.statusCode).toBe(200);
     expect(send.mock.calls[0][0].input).toMatchObject({
       Key: 'photo.png',
       ContentType: 'image/png',
     });
+    expect(rmSpy).toHaveBeenCalledTimes(1);
+    const tempDir = String(rmSpy.mock.calls[0][0]);
+    expect(fs.existsSync(tempDir)).toBe(false);
+  });
+
+  it('cleans up the temp dir even when upload is rejected', async () => {
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
+    const { res } = await upload('photo.png', 'text/html');
+    expect(res.statusCode).toBe(415);
+    expect(rmSpy).toHaveBeenCalledTimes(1);
+    const tempDir = String(rmSpy.mock.calls[0][0]);
+    expect(fs.existsSync(tempDir)).toBe(false);
   });
 });

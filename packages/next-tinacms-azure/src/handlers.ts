@@ -1,18 +1,28 @@
+import path from 'node:path';
 import {
   type BlobDeleteOptions,
   type BlobPrefix,
   BlobServiceClient,
 } from '@azure/storage-blob';
-import type { AzureBlobStorageConfig } from './types';
-import type { MediaListOptions } from 'tinacms';
-import path from 'node:path';
 import { type NextRequest, NextResponse } from 'next/server';
-import { resolveKey, resolveDirectory, MediaKeyError } from './media-key';
+import type { MediaListOptions } from 'tinacms';
+import { MediaKeyError, resolveDirectory, resolveKey } from './media-key';
+import type { AzureBlobStorageConfig } from './types';
 import { isDisallowedUploadType } from './upload-type';
 
 type RouteParams = { params: { media: string[] } };
 
 export const createMediaHandlers = (config: AzureBlobStorageConfig) => {
+  let cachedClient: BlobServiceClient | undefined;
+  const getClient = () => {
+    if (!cachedClient) {
+      cachedClient = BlobServiceClient.fromConnectionString(
+        config.connectionString
+      );
+    }
+    return cachedClient;
+  };
+
   function withAuth(
     handler: (
       request: NextRequest,
@@ -32,21 +42,24 @@ export const createMediaHandlers = (config: AzureBlobStorageConfig) => {
 
   return {
     GET(req: NextRequest) {
-      return withAuth((req) => listMedia(req, config))(req);
+      return withAuth((req) => listMedia(req, config, getClient))(req);
     },
     POST(req: NextRequest) {
-      return withAuth((req) => uploadMedia(req, config))(req);
+      return withAuth((req) => uploadMedia(req, config, getClient()))(req);
     },
     DELETE(req: NextRequest, context?: RouteParams) {
-      return withAuth((req) => deleteAsset(req, context, config))(req);
+      return withAuth((req) => deleteAsset(req, context, config, getClient()))(
+        req
+      );
     },
   };
 };
 
-async function uploadMedia(req: NextRequest, config: AzureBlobStorageConfig) {
-  const client = BlobServiceClient.fromConnectionString(
-    config.connectionString
-  );
+async function uploadMedia(
+  req: NextRequest,
+  config: AzureBlobStorageConfig,
+  client: BlobServiceClient
+) {
   const containerClient = client.getContainerClient(config.containerName);
 
   const formData = await req.formData();
@@ -98,7 +111,8 @@ async function uploadMedia(req: NextRequest, config: AzureBlobStorageConfig) {
 async function deleteAsset(
   _: NextRequest,
   context: RouteParams,
-  config: AzureBlobStorageConfig
+  config: AzureBlobStorageConfig,
+  client: BlobServiceClient
 ): Promise<NextResponse> {
   const { media } = context.params;
   const [, rawKey] = media;
@@ -119,9 +133,6 @@ async function deleteAsset(
     deleteSnapshots: 'include',
   };
 
-  const client = BlobServiceClient.fromConnectionString(
-    config.connectionString
-  );
   const containerClient = client.getContainerClient(config.containerName);
   const blockBlobClient = containerClient.getBlockBlobClient(blobName);
   await blockBlobClient.deleteIfExists(options);
@@ -131,11 +142,13 @@ async function deleteAsset(
   });
 }
 
-async function listMedia(req: NextRequest, config: AzureBlobStorageConfig) {
+async function listMedia(
+  req: NextRequest,
+  config: AzureBlobStorageConfig,
+  getClient: () => BlobServiceClient
+) {
   try {
-    const client = BlobServiceClient.fromConnectionString(
-      config.connectionString
-    );
+    const client = getClient();
     const containerClient = client.getContainerClient(config.containerName);
 
     const mediaListOptions: MediaListOptions = {
@@ -190,7 +203,11 @@ async function listMedia(req: NextRequest, config: AzureBlobStorageConfig) {
       items: [...folders.map(mapFolder), ...files.map(mapFile)],
     });
   } catch (e) {
-    return NextResponse.json({ e }, { status: 500 });
+    console.error('Error listing Azure media:', e);
+    return NextResponse.json(
+      { error: 'Failed to list media' },
+      { status: 500 }
+    );
   }
 }
 

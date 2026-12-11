@@ -88,6 +88,14 @@ export function TinaNodeBackend({
   return handler;
 }
 
+function sendJson(res: ServerResponse, statusCode: number, body: unknown) {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.write(JSON.stringify(body));
+  res.end();
+}
+
 function MakeNodeApiHandler({
   isAuthorized,
   extraRoutes,
@@ -99,10 +107,17 @@ function MakeNodeApiHandler({
 }) {
   const tinaBackendHandler: NodeApiHandler = async (req, res) => {
     // remove leading slash
-    const path = req.url?.startsWith('/') ? req.url.slice(1) : req.url;
+    const rawUrl = req.url ?? '/';
+    const path = rawUrl.startsWith('/') ? rawUrl.slice(1) : rawUrl;
 
-    // The domain is not important here, we just need to parse the pathName
-    const url = new URL(path, `http://${req.headers?.host || 'localhost'}`);
+    // The domain is not important here, we just need to parse the pathname.
+    let url: URL;
+    try {
+      url = new URL(path, 'http://localhost');
+    } catch {
+      sendJson(res, 400, { error: 'Invalid request URL' });
+      return;
+    }
 
     // Remove the basePath from the url
     const routes = url.pathname?.replace(opts.basePath, '')?.split('/');
@@ -116,24 +131,15 @@ function MakeNodeApiHandler({
       console.error(
         `A request was made to ${opts.basePath} but no route was found`
       );
-      res.statusCode = 404;
-      res.write(JSON.stringify({ error: 'not found' }));
-      res.end();
+      sendJson(res, 404, { error: 'not found' });
       return;
     }
 
     const allRoutes: BackendAuthProvider['extraRoutes'] = {
       gql: {
         handler: async (req, res, _opts) => {
-          const sendJson = (statusCode: number, body: unknown) => {
-            res.statusCode = statusCode;
-            res.setHeader('Content-Type', 'application/json');
-            res.write(JSON.stringify(body));
-            res.end();
-          };
-
           if (req.method !== 'POST') {
-            sendJson(405, {
+            sendJson(res, 405, {
               error:
                 'Method not allowed. Only POST requests are supported by /gql',
             });
@@ -142,15 +148,15 @@ function MakeNodeApiHandler({
 
           // @ts-ignore
           const body = req.body;
-          if (!body) {
+          if (!body || typeof body !== 'object') {
             console.error(
               'Please make sure that you have a body parser set up for your server and req.body is defined'
             );
-            sendJson(400, { error: 'no body' });
+            sendJson(res, 400, { error: 'no body' });
             return;
           }
-          if (!body.query) {
-            sendJson(400, { error: 'no query' });
+          if (typeof body.query !== 'string' || !body.query.trim()) {
+            sendJson(res, 400, { error: 'no query' });
             return;
           }
           const { query, variables } = body;
@@ -162,10 +168,12 @@ function MakeNodeApiHandler({
               // @ts-ignore
               user: req?.session?.user,
             });
-            sendJson(200, result);
+            sendJson(res, 200, result);
           } catch (error) {
             console.error('Error handling GraphQL request:', error);
-            sendJson(500, { errors: [{ message: 'Internal server error' }] });
+            sendJson(res, 500, {
+              errors: [{ message: 'Internal server error' }],
+            });
           }
         },
         secure: true,
@@ -175,25 +183,26 @@ function MakeNodeApiHandler({
 
     const [action] = routes;
 
-    const currentRoute = allRoutes[action];
-
-    if (!currentRoute) {
-      res.statusCode = 404;
-      const errorMessage = `Error: ${action} not found in routes`;
-      console.error(errorMessage);
-      res.write(JSON.stringify({ error: errorMessage }));
-      res.end();
+    if (!action || !Object.prototype.hasOwnProperty.call(allRoutes, action)) {
+      console.error(`Error: ${action} not found in routes`);
+      sendJson(res, 404, { error: 'Route not found' });
       return;
     }
+    const currentRoute = allRoutes[action];
     const { handler, secure } = currentRoute;
     if (secure) {
-      const isAuth = await isAuthorized(req, res);
+      let isAuth: Awaited<ReturnType<BackendAuthProvider['isAuthorized']>>;
+      try {
+        isAuth = await isAuthorized(req, res);
+      } catch (error) {
+        console.error('Error authorizing request:', error);
+        sendJson(res, 500, { error: 'Internal server error' });
+        return;
+      }
       if (isAuth.isAuthorized === false) {
-        res.statusCode = isAuth.errorCode;
-        res.write(
-          JSON.stringify({ error: isAuth.errorMessage || 'not found' })
-        );
-        res.end();
+        sendJson(res, isAuth.errorCode, {
+          error: isAuth.errorMessage || 'not found',
+        });
         return;
       }
     }
