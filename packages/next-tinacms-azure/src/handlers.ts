@@ -42,7 +42,7 @@ export const createMediaHandlers = (config: AzureBlobStorageConfig) => {
 
   return {
     GET(req: NextRequest) {
-      return withAuth((req) => listMedia(req, config, getClient()))(req);
+      return withAuth((req) => listMedia(req, config, getClient))(req);
     },
     POST(req: NextRequest) {
       return withAuth((req) => uploadMedia(req, config, getClient()))(req);
@@ -145,9 +145,10 @@ async function deleteAsset(
 async function listMedia(
   req: NextRequest,
   config: AzureBlobStorageConfig,
-  client: BlobServiceClient
+  getClient: () => BlobServiceClient
 ) {
   try {
+    const client = getClient();
     const containerClient = client.getContainerClient(config.containerName);
 
     const mediaListOptions: MediaListOptions = {

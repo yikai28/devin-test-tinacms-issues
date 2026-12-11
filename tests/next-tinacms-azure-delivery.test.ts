@@ -173,4 +173,22 @@ describe('next-tinacms-azure media handlers', () => {
     });
     expect(fromConnectionString).toHaveBeenCalledTimes(1);
   });
+
+  it('returns a JSON 500 response when Azure client initialization throws', async () => {
+    fromConnectionString.mockImplementationOnce(() => {
+      throw new Error('Invalid connection string');
+    });
+
+    const handlers = createMediaHandlers({
+      ...config,
+      connectionString: 'invalid',
+    });
+    const res = await handlers.GET({
+      nextUrl: new URL('https://example.com/api/media'),
+    } as never);
+    expect(res.status).toBe(500);
+    expect((res as unknown as { body: unknown }).body).toEqual({
+      error: 'Failed to list media',
+    });
+  });
 });
